@@ -1,7 +1,8 @@
 // The desktop's extra widgets, one bento place each (COL_W x BENTO_H, the same glass as Garmin / running):
 // Muzyka (the MPRIS player the island follows: cover, progress, prev / play / next), Kalendarz (the month with
 // the days that have events, or the next events), System (CPU / RAM / disk / network, rings or bars) and
-// Zegary (an analog or digital local clock + up to three cities). Their data comes from what mist-ui already
+// Zegary (an analog or digital local clock + up to three cities), and further down Sieć, Skupienie and Rok.
+// Their data comes from what mist-ui already
 // has (island players, the calendar feed, the 2 s stats thread): no new thread, no polling. Options in
 // desktop::groups, the adjust button flips a card to them like the others.
 use crate::anim::Ease;
@@ -477,7 +478,7 @@ impl Desk {
             match k.as_str() {
                 "laptop" => rows.push(match bat {
                     Some(b) => ("battery", "Komputer", Some(b.pct / 100.0), if b.full { "naładowany".into() } else if b.secs > 0 { crate::wxcard::dur((b.secs / 60) as i32) } else { String::new() }, b.charging),
-                    None => ("plug", "Komputer", None, "zasilanie z sieci".into(), false),
+                    None => ("plug", "Komputer", None, "z sieci".into(), false),
                 }),
                 "phone" => rows.push(match &phone {
                     Some(p) if p.battery >= 0 => ("mobile", "Telefon", Some(p.battery as f32 / 100.0), String::new(), p.charging),
@@ -493,39 +494,60 @@ impl Desk {
                 _ => {}
             }
         }
-        let room = BENTO_H - 2.0 * PAD - 34.0;
-        let step = (room / rows.len().max(1) as f32).min(76.0);
-        let mut ry = cy + 34.0 + (room - step * rows.len() as f32) / 2.0;
-        for (icon, name, lvl, note, charging) in &rows {
-            c.icon(t, cx + 9.0, ry + 11.0, icon, 17.0, FG2);
-            text(c, t, cx + 28.0, ry + 2.0, name, &st(13.0, 600.0), FG, true, None);
-            let ns_ = st(11.0, 500.0);
+        // a ring each (the charge around the device's icon), the level or the state under it, the name
+        let n = rows.len().max(1);
+        let slot = cw / n as f32;
+        let rr = if n >= 3 { 35.0 } else { 40.0 };
+        let rcy = cy + 56.0 + rr;
+        for (i, (icon, name, lvl, note, charging)) in rows.iter().enumerate() {
+            let rcx = cx + slot * (i as f32 + 0.5);
+            let col = match lvl { Some(f) if !*charging && *f <= 0.15 => BAD, Some(f) if !*charging && *f <= 0.30 => WARN, _ => green };
+            circle(c, rcx, rcy, rr - 7.0, WHITE.alpha(if lvl.is_some() { 0.06 } else { 0.035 }));
+            c.arc(rcx, rcy, rr, 1.0, 6.0, WHITE.alpha(0.10));
+            if let Some(f) = lvl {
+                if *f > 0.005 {
+                    c.arc(rcx, rcy, rr, f.clamp(0.0, 1.0), 6.0, col);
+                }
+            }
+            c.icon(t, rcx, rcy, icon, 24.0, if lvl.is_some() { FG } else { FG2.alpha(0.55) });
+            if *charging {
+                let (bx, by) = (rcx + rr * 0.72, rcy - rr * 0.72);
+                circle(c, bx, by, 10.0, green);
+                c.icon(t, bx, by, "bolt", 12.0, Rgba(0.04, 0.08, 0.06, 1.0));
+            }
+            let vy = rcy + rr + 12.0;
             match lvl {
                 Some(f) => {
                     let (vs, us) = (st(20.0, 600.0).tnum(), st(11.0, 500.0));
                     let v = format!("{}", (f * 100.0).round());
                     let (vw, uw) = (width(t, &v, &vs), width(t, "%", &us));
-                    text(c, t, cx + cw - vw - uw - 2.0, ry - 4.0, &v, &vs, FG, true, None);
-                    text(c, t, cx + cw - uw, ry + 4.0, "%", &us, MUTED, true, None);
-                    if *charging {
-                        c.icon(t, cx + cw - vw - uw - 14.0, ry + 10.0, "bolt", 13.0, C_YELLOW);
-                    }
-                    if !note.is_empty() {
-                        text(c, t, cx + 28.0, ry + 20.0, note, &ns_, MUTED, true, None);
-                    }
-                    let by = ry + 42.0;
-                    let col = if *charging { green } else if *f <= 0.15 { BAD } else if *f <= 0.30 { WARN } else { green };
-                    rect(c, cx, by, cw, 5.0, 2.5, WHITE.alpha(0.12));
-                    rect(c, cx, by, (cw * f.clamp(0.0, 1.0)).max(5.0), 5.0, 2.5, col.alpha(0.92));
+                    text(c, t, rcx - (vw + uw + 2.0) / 2.0, vy, &v, &vs, FG, true, None);
+                    text(c, t, rcx - (vw + uw + 2.0) / 2.0 + vw + 2.0, vy + 7.0, "%", &us, MUTED, true, None);
                 }
                 None => {
-                    let nw = width(t, note, &ns_);
-                    text(c, t, cx + cw - nw, ry + 4.0, note, &ns_, MUTED, true, None);
-                    rect(c, cx, ry + 42.0, cw, 1.0, 0.0, HAIR);
+                    let ns_ = st(12.0, 600.0);
+                    let tn = crate::i18n::tr(note).into_owned();
+                    let nw = width(t, &tn, &ns_).min(slot - 6.0);
+                    text(c, t, rcx - nw / 2.0, vy + 4.0, &tn, &ns_, MUTED, true, Some(slot - 6.0));
                 }
             }
-            ry += step;
+            let ls = st(12.0, 550.0);
+            let tn = crate::i18n::tr(name).into_owned();
+            let lw = width(t, &tn, &ls).min(slot - 6.0);
+            text(c, t, rcx - lw / 2.0, vy + 28.0, &tn, &ls, FAINT, true, Some(slot - 6.0));
         }
+        // the footer: how long the computer's battery lasts, or what is charging
+        let fy = y + PAD + FOOT_Y;
+        rect(c, cx, fy - 11.0, cw, 1.0, 0.0, HAIR);
+        let foot = rows.iter().find(|r| r.2.is_some() && !r.3.is_empty()).map(|r| (if r.4 { "bolt" } else { "battery" }, r.1.to_string(), r.3.clone()))
+            .or_else(|| rows.iter().find(|r| r.4).map(|r| ("bolt", r.1.to_string(), "ładuje się".to_string())))
+            .unwrap_or_else(|| ("battery", if rows.iter().any(|r| r.2.is_some()) { "Wszystko naładowane".to_string() } else { "Brak urządzeń z baterią".to_string() }, String::new()));
+        c.icon(t, cx + 7.0, fy + 12.0, foot.0, 14.0, green);
+        let (fs, ws) = (st(13.0, 600.0), st(12.0, 650.0).tnum());
+        let ww = width(t, &foot.2, &ws);
+        let (flh, wlh) = (line_h(t, &fs), line_h(t, &ws));
+        text(c, t, cx + 22.0, fy + (24.0 - flh) / 2.0, &foot.1, &fs, FG, true, Some(cw - 22.0 - ww - 10.0));
+        text(c, t, cx + cw - ww, fy + (24.0 - wlh) / 2.0, &foot.2, &ws, green, true, None);
         self.finish(c, t, "devices", "Urządzenia", x, y, w);
     }
 
@@ -824,7 +846,7 @@ impl Desk {
         let cities: Vec<_> = self.cfg.list("clocks", "cities").iter().filter_map(|k| CITIES.iter().find(|c| c.0 == k)).take(3).cloned().collect();
         let top = cy + 26.0;
         if analog {
-            let (ox, oy, r) = (cx + 64.0, top + 66.0, 62.0);
+            let (ox, oy, r) = (cx + 54.0, top + 56.0, 52.0);
             circle(c, ox, oy, r, WHITE.alpha(0.07));
             border(c, ox - r, oy - r, 2.0 * r, 2.0 * r, r, 1.0, WHITE.alpha(0.16));
             for i in 0..12 {
@@ -872,36 +894,444 @@ impl Desk {
         } else {
             let ts = st(52.0, 250.0).spaced(-2.0).tnum();
             text(c, t, cx, top - 4.0, &clock_str(now, h12), &ts, FG, true, None);
-            text(c, t, cx, top + 62.0, "Tutaj", &st(13.0, 600.0), acc, true, None);
+            const DAYS: [&str; 7] = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
+            let day = crate::i18n::tr(DAYS[tm.tm_wday as usize]).into_owned();
+            let ds = st(13.0, 600.0);
+            text(c, t, cx, top + 62.0, &day, &ds, acc, true, None);
+            let dw = width(t, &day, &ds);
+            text(c, t, cx + dw + 8.0, top + 63.0, &format!("{} {}", tm.tm_mday, crate::data::MONTHS_GEN[tm.tm_mon as usize]), &st(12.0, 500.0), MUTED, true, None);
         }
-        // the cities: name, the difference, the time (a moon at night)
-        let mut ry = if analog { top + 146.0 } else { top + 98.0 };
-        let rh = if analog { 31.0 } else { 40.0 };
+        // the cities: a small dial each (light by day, dark at night), the name and the difference under it
+        let n = cities.len();
+        let ry0 = y + BENTO_H - PAD - 90.0;
         if cities.is_empty() {
-            text(c, t, cx, ry + 6.0, "Dodaj miasta w ustawieniach karty", &st(12.0, 500.0), MUTED, true, Some(cw));
+            text(c, t, cx, ry0 + 30.0, "Dodaj miasta w ustawieniach karty", &st(12.0, 500.0), MUTED, true, Some(cw));
+        } else {
+            rect(c, cx, ry0 - 12.0, cw, 1.0, 0.0, HAIR);
         }
-        for (_, name, base, rule) in cities {
+        for (i, (_, name, base, rule)) in cities.into_iter().enumerate() {
             let off = offset(base, rule, now);
             let lt = now + off;
             let (hh, mi) = ((lt.rem_euclid(86400)) / 3600, (lt.rem_euclid(3600)) / 60);
-            let day_diff = (lt + 0).div_euclid(86400) - (now + here).div_euclid(86400);
+            let day_diff = lt.div_euclid(86400) - (now + here).div_euclid(86400);
             let dh = (off - here) as f32 / 3600.0;
             let diff = if dh == 0.0 { "ten sam czas".to_string() } else { format!("{}{} h", if dh > 0.0 { "+" } else { "−" }, (if dh.fract() == 0.0 { format!("{}", dh.abs() as i64) } else { format!("{:.1}", dh.abs()).replace('.', crate::i18n::dec_sep()) })) };
             let diff = match day_diff { 1 => format!("{diff} · jutro"), -1 => format!("{diff} · wczoraj"), _ => diff };
-            rect(c, cx, ry - 6.0, cw, 1.0, 0.0, HAIR);
+            let slot = cw / n as f32;
+            let (mx, my, mr) = (cx + slot * (i as f32 + 0.5), ry0 + 26.0, 26.0);
             let night = !(6..20).contains(&hh);
-            c.icon(t, cx + 8.0, ry + rh / 2.0 - 6.0, if night { "moon" } else { "sun" }, 14.0, if night { C_BLUE } else { C_YELLOW });
-            let ns_ = st(if analog { 13.0 } else { 15.0 }, 600.0);
-            text(c, t, cx + 24.0, ry, name, &ns_, FG, true, Some(cw * 0.55));
-            let nh = line_h(t, &ns_);
-            text(c, t, cx + 24.0, ry + nh - 1.0, &diff, &st(11.0, 500.0), MUTED, true, None);
-            let s = format!("{}:{mi:02}", if h12 { (hh + 11) % 12 + 1 } else { hh });
-            let ss = st(if analog { 20.0 } else { 26.0 }, 400.0).tnum();
-            let sw = width(t, &s, &ss);
-            text(c, t, cx + cw - sw, ry + if analog { 0.0 } else { -2.0 }, &s, &ss, FG, true, None);
-            ry += rh;
+            let (face, ink) = if night { (Rgba(0.09, 0.11, 0.17, 0.94), FG) } else { (Rgba(0.95, 0.96, 0.98, 0.94), Rgba(0.07, 0.09, 0.13, 1.0)) };
+            circle(c, mx, my, mr, face);
+            if night {
+                border(c, mx - mr, my - mr, 2.0 * mr, 2.0 * mr, mr, 1.0, WHITE.alpha(0.2));
+            }
+            for k in 0..12 {
+                let a = k as f32 / 12.0 * std::f32::consts::TAU;
+                let (r0, r1) = if k % 3 == 0 { (mr - 7.5, mr - 3.0) } else { (mr - 5.0, mr - 3.0) };
+                let mut pb = PathBuilder::new();
+                pb.move_to(mx + a.sin() * r0, my - a.cos() * r0);
+                pb.line_to(mx + a.sin() * r1, my - a.cos() * r1);
+                if let Some(p) = pb.finish() {
+                    stroke(c, &p, if k % 3 == 0 { 1.6 } else { 1.0 }, ink.alpha(if k % 3 == 0 { 0.75 } else { 0.4 }), true);
+                }
+            }
+            let hours = (hh % 12) as f32 + mi as f32 / 60.0;
+            for (a, len, wd) in [(hours / 12.0, mr * 0.5, 2.6), (mi as f32 / 60.0, mr * 0.76, 1.7)] {
+                let a = a * std::f32::consts::TAU;
+                let mut pb = PathBuilder::new();
+                pb.move_to(mx - a.sin() * 3.0, my + a.cos() * 3.0);
+                pb.line_to(mx + a.sin() * len, my - a.cos() * len);
+                if let Some(p) = pb.finish() {
+                    stroke(c, &p, wd, ink, true);
+                }
+            }
+            circle(c, mx, my, 2.6, acc);
+            let ns_ = st(12.0, 650.0);
+            let nm = crate::i18n::tr(name).into_owned();
+            let nw = width(t, &nm, &ns_).min(slot - 6.0);
+            text(c, t, mx - nw / 2.0, my + mr + 6.0, &nm, &ns_, FG, true, Some(slot - 6.0));
+            let ds = st(10.5, 500.0);
+            let dw = width(t, &diff, &ds).min(slot - 4.0);
+            text(c, t, mx - dw / 2.0, my + mr + 22.0, &diff, &ds, MUTED, true, Some(slot - 4.0));
         }
         self.finish(c, t, "clocks", "Zegary", x, y, w);
+    }
+}
+
+// ------------------------------------------------------------------ Sieć, Skupienie, Rok
+// Sieć: the download rate of the last two minutes, one slot per 2 s sample of the stats thread
+pub const NET_CAP: usize = 60;
+#[derive(Default)]
+pub struct NetHist {
+    pub hist: std::collections::VecDeque<f32>,
+    // bytes since mist-ui started, the highest rate seen
+    pub total: f64,
+    pub peak: f32,
+    last: Option<std::time::Instant>,
+}
+impl NetHist {
+    pub fn sample(&mut self, rx: f64) {
+        let now = std::time::Instant::now();
+        let dt = self.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(2.0);
+        self.last = Some(now);
+        self.push(rx, dt);
+    }
+    // the sampler reports only changes: the slots it skipped held the previous rate. A long silence (the
+    // screens were off) is a gap, not two minutes of that rate
+    pub fn push(&mut self, rx: f64, dt: f64) {
+        if dt > 30.0 {
+            self.hist.clear();
+        } else {
+            let prev = self.hist.back().copied().unwrap_or(0.0);
+            for _ in 1..((dt / 2.0).round() as usize).clamp(1, NET_CAP) {
+                self.hist.push_back(prev);
+                self.total += prev as f64 * 2.0;
+            }
+        }
+        self.hist.push_back(rx as f32);
+        self.total += rx * 2.0;
+        self.peak = self.peak.max(rx as f32);
+        while self.hist.len() > NET_CAP {
+            self.hist.pop_front();
+        }
+    }
+}
+// a rate as (number, unit); a round ceiling for the graph's scale
+fn rate(b: f64) -> (String, &'static str) {
+    if b < 1024.0 {
+        (format!("{b:.0}"), "B/s")
+    } else if b < 1048576.0 {
+        (format!("{:.0}", b / 1024.0), "KB/s")
+    } else {
+        (format!("{:.1}", b / 1048576.0).replace('.', crate::i18n::dec_sep()), "MB/s")
+    }
+}
+fn size(b: f64) -> String {
+    if b < 1073741824.0 {
+        format!("{:.0} MB", b / 1048576.0)
+    } else {
+        format!("{:.1} GB", b / 1073741824.0).replace('.', crate::i18n::dec_sep())
+    }
+}
+pub fn scale_top(max: f32) -> f32 {
+    const K: f32 = 1024.0;
+    const M: f32 = 1048576.0;
+    [100.0 * K, 250.0 * K, 500.0 * K, M, 2.5 * M, 5.0 * M, 10.0 * M, 25.0 * M, 50.0 * M, 100.0 * M, 250.0 * M, 500.0 * M].into_iter().find(|s| *s >= max * 1.1).unwrap_or(1024.0 * M)
+}
+
+// Skupienie: a work / break timer. Its state is in ~/.local/state/mist/focus.json, so a restart of mist-ui
+// does not lose a running session
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Focus {
+    pub phase: u8, // 0 idle, 1 work, 2 break
+    pub end: i64,  // when the running phase ends (unix time); 0 = paused or idle
+    pub left: i64, // seconds left while paused
+    pub done: u32, // work sessions finished on `day`
+    pub day: i64,  // local days since the epoch
+}
+impl Focus {
+    fn path() -> String {
+        format!("{}/.local/state/mist/focus.json", std::env::var("HOME").unwrap_or_default())
+    }
+    pub fn load() -> Focus {
+        let v: Value = std::fs::read_to_string(Self::path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+        let n = |k: &str| v[k].as_i64().unwrap_or(0);
+        Focus { phase: n("phase").clamp(0, 2) as u8, end: n("end"), left: n("left"), done: n("done").max(0) as u32, day: n("day") }
+    }
+    pub fn save(&self) {
+        let p = Self::path();
+        if let Some(d) = std::path::Path::new(&p).parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(p, serde_json::json!({ "phase": self.phase, "end": self.end, "left": self.left, "done": self.done, "day": self.day }).to_string());
+    }
+    pub fn running(&self) -> bool {
+        self.phase != 0 && self.end > 0
+    }
+    pub fn remaining(&self, now: i64) -> i64 {
+        if self.end > 0 { (self.end - now).max(0) } else { self.left }
+    }
+    // start, pause, go on
+    pub fn toggle(&mut self, now: i64, work: i64) {
+        if self.phase == 0 {
+            *self = Focus { phase: 1, end: now + work, left: 0, ..*self };
+        } else if self.end > 0 {
+            self.left = (self.end - now).max(1);
+            self.end = 0;
+        } else {
+            self.end = now + self.left.max(1);
+            self.left = 0;
+        }
+    }
+    pub fn reset(&mut self) {
+        *self = Focus { phase: 0, end: 0, left: 0, ..*self };
+    }
+    // a phase ran out: work goes to the break, the break to idle. Returns the phase that ended
+    pub fn tick(&mut self, now: i64, rest: i64, today: i64) -> Option<u8> {
+        if self.day != today {
+            self.day = today;
+            self.done = 0;
+        }
+        if !self.running() || now < self.end {
+            return None;
+        }
+        if self.phase == 1 {
+            self.done += 1;
+            *self = Focus { phase: 2, end: now + rest, left: 0, ..*self };
+            Some(1)
+        } else {
+            self.reset();
+            Some(2)
+        }
+    }
+}
+
+const C_WORK: Rgba = Rgba::rgb8(0xf4, 0x92, 0x84, 1.0);
+const C_REST: Rgba = Rgba::rgb8(0x8f, 0xd8, 0xa8, 1.0);
+
+impl Desk {
+    // the timer's phase changes (called with the 2 s stats and the slow tick, shown or not); true = repaint
+    pub fn focus_tick(&mut self) -> bool {
+        if !self.focus.running() {
+            return false;
+        }
+        let now = crate::data::now();
+        let today = (now + crate::data::local(now).tm_gmtoff) / 86400;
+        let rest = self.cfg.opt("focus", "rest").as_i64().unwrap_or(5) * 60;
+        let Some(ended) = self.focus.tick(now, rest, today) else { return false };
+        self.focus.save();
+        if self.cfg.s("focus", "notify") != "hide" {
+            let (title, body) = if ended == 1 { ("Czas na przerwę", format!("Sesja skupienia skończona. Przerwa: {} min.", rest / 60)) } else { ("Przerwa skończona", "Możesz zacząć następną sesję.".to_string()) };
+            let _ = std::process::Command::new("setsid").args(["-f", "notify-send", "-a", "Mist", "-i", "appointment-soon", title, &body]).status();
+        }
+        true
+    }
+
+    // ---------------- Sieć: the download rate now and its last two minutes
+    pub(crate) fn net_card(&mut self, c: &mut Canvas, t: &mut Text, x: f32, y: f32, w: f32) {
+        let (cx, cy, cw) = (x + PAD, y + PAD, w - 2.0 * PAD);
+        let rx = self.stats.3;
+        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((C_BLUE.alpha(0.16), 0.8, 0.25, 0.7)));
+        self.head(c, t, "net", "Sieć", "pobieranie", x, y, w);
+        let (v, u) = rate(rx);
+        let (vs, us) = (st(38.0, 600.0).tnum(), st(13.0, 550.0));
+        let (vw, vh, uh) = (width(t, &v, &vs), line_h(t, &vs), line_h(t, &us));
+        text(c, t, cx, cy + 28.0, &v, &vs, FG, true, None);
+        text(c, t, cx + vw + 5.0, cy + 28.0 + vh - uh - 7.0, u, &us, MUTED, true, None);
+        let foot = self.cfg.s("net", "foot");
+        let (gy, gb) = (cy + 28.0 + vh + 12.0, if foot == "hide" { y + BENTO_H - PAD } else { y + PAD + FOOT_Y - 22.0 });
+        let gh = gb - gy;
+        let top = scale_top(self.net.hist.iter().cloned().fold(0.0f32, f32::max));
+        // the scale: the ceiling and its half
+        for (k, a) in [(1.0, 0.9), (0.5, 0.6)] {
+            rect(c, cx, (gb - gh * k).round(), cw, 1.0, 0.0, HAIR.alpha(HAIR.3 * a));
+        }
+        let (tv, tu) = rate(top as f64);
+        let ts = st(10.0, 550.0).tnum();
+        let tl = format!("{tv} {tu}");
+        let tw = width(t, &tl, &ts);
+        text(c, t, cx + cw - tw, gy + 3.0, &tl, &ts, FAINT, true, None);
+        rect(c, cx, gb.round(), cw, 1.0, 0.0, WHITE.alpha(0.16));
+        let n = self.net.hist.len();
+        let pt = |i: usize, v: f32| (cx + cw * (i + NET_CAP - n) as f32 / (NET_CAP - 1) as f32, gb - gh * (v / top).clamp(0.0, 1.0));
+        if self.cfg.s("net", "style") == "bars" {
+            let bw = cw / NET_CAP as f32;
+            for (i, v) in self.net.hist.iter().enumerate() {
+                let h = (gh * (v / top).clamp(0.0, 1.0)).max(1.5);
+                rect(c, cx + bw * (i + NET_CAP - n) as f32 + 0.75, gb - h, bw - 1.5, h, 1.2, C_BLUE.alpha(0.45 + 0.5 * (i + NET_CAP - n) as f32 / NET_CAP as f32));
+            }
+        } else if n >= 2 {
+            // a smooth line through the samples (curves between their midpoints), the area under it fading out
+            let mut line = PathBuilder::new();
+            let p0 = pt(0, self.net.hist[0]);
+            line.move_to(p0.0, p0.1);
+            let mut prev = p0;
+            for i in 1..n {
+                let p = pt(i, self.net.hist[i]);
+                line.quad_to(prev.0, prev.1, (prev.0 + p.0) / 2.0, (prev.1 + p.1) / 2.0);
+                prev = p;
+            }
+            line.line_to(prev.0, prev.1);
+            let mut area = line.clone();
+            area.line_to(prev.0, gb);
+            area.line_to(p0.0, gb);
+            area.close();
+            if let Some(a) = area.finish() {
+                fill_lin(c, &a, (0.0, gy), (0.0, gb), &[(0.0, C_BLUE.alpha(0.38)), (1.0, C_BLUE.alpha(0.02))]);
+            }
+            if let Some(l) = line.finish() {
+                stroke(c, &l, 2.0, C_BLUE, true);
+            }
+            circle(c, prev.0, prev.1, 5.5, C_BLUE.alpha(0.28));
+            circle(c, prev.0, prev.1, 3.0, FG);
+        }
+        if foot != "hide" {
+            let fy = y + PAD + FOOT_Y;
+            rect(c, cx, fy - 11.0, cw, 1.0, 0.0, HAIR);
+            let (icon, lab, val) = if foot == "peak" {
+                let (a, b) = rate(self.net.peak as f64);
+                ("activity", "Szczyt", format!("{a} {b}"))
+            } else {
+                ("down", "Pobrano w tej sesji", size(self.net.total))
+            };
+            c.icon(t, cx + 7.0, fy + 12.0, icon, 14.0, C_BLUE);
+            let (fs, ws) = (st(13.0, 600.0), st(12.0, 650.0).tnum());
+            let ww = width(t, &val, &ws);
+            let (flh, wlh) = (line_h(t, &fs), line_h(t, &ws));
+            text(c, t, cx + 22.0, fy + (24.0 - flh) / 2.0, lab, &fs, FG, true, Some(cw - 22.0 - ww - 10.0));
+            text(c, t, cx + cw - ww, fy + (24.0 - wlh) / 2.0, &val, &ws, C_BLUE, true, None);
+        }
+        self.finish(c, t, "net", "Sieć", x, y, w);
+    }
+
+    // ---------------- Skupienie: a ring that empties over a work session, then over the break
+    pub(crate) fn focus_card(&mut self, c: &mut Canvas, t: &mut Text, x: f32, y: f32, w: f32) {
+        let cy = y + PAD;
+        let now = crate::data::now();
+        let f = self.focus;
+        let work = self.cfg.opt("focus", "work").as_i64().unwrap_or(25) * 60;
+        let rest = self.cfg.opt("focus", "rest").as_i64().unwrap_or(5) * 60;
+        let (tint, label) = match (f.phase, f.end > 0) {
+            (1, true) => (C_WORK, "praca"),
+            (2, true) => (C_REST, "przerwa"),
+            (1, false) => (C_WORK, "wstrzymane"),
+            (2, false) => (C_REST, "wstrzymane"),
+            _ => (ACC, "gotowe"),
+        };
+        let total = if f.phase == 2 { rest } else { work };
+        let rem = if f.phase == 0 { work } else { f.remaining(now) };
+        let frac = (rem as f32 / total.max(1) as f32).clamp(0.0, 1.0);
+        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((tint.alpha(0.18), 0.5, 0.3, 0.8)));
+        let right = if f.done > 0 { format!("dziś {}", f.done) } else { String::new() };
+        self.head(c, t, "focus", "Skupienie", &right, x, y, w);
+        let (rcx, rcy, rr) = (x + w / 2.0, cy + 34.0 + 70.0, 66.0);
+        c.arc(rcx, rcy, rr, 1.0, 9.0, WHITE.alpha(0.10));
+        if frac > 0.004 {
+            c.arc(rcx, rcy, rr, frac, 9.0, tint.alpha(if f.running() || f.phase == 0 { 1.0 } else { 0.55 }));
+        }
+        // minutes (rounded up) until the last one, then seconds
+        let (v, u) = if rem >= 60 { (((rem + 59) / 60).to_string(), "min") } else { (rem.to_string(), "s") };
+        let (vs, us) = (st(40.0, 600.0).tnum(), st(13.0, 550.0));
+        let (vw, uw, vh, uh) = (width(t, &v, &vs), width(t, u, &us), line_h(t, &vs), line_h(t, &us));
+        let tx = rcx - (vw + uw + 4.0) / 2.0;
+        let ty = rcy - vh / 2.0 - 9.0;
+        text(c, t, tx, ty, &v, &vs, FG, true, None);
+        text(c, t, tx + vw + 4.0, ty + vh - uh - 8.0, u, &us, MUTED, true, None);
+        let ls = st(12.0, 600.0);
+        let lw = width(t, label, &ls);
+        text(c, t, rcx - lw / 2.0, rcy + 18.0, label, &ls, tint, true, None);
+        // four sessions make a set
+        for i in 0..4u32 {
+            circle(c, rcx - 21.0 + 14.0 * i as f32, rcy + rr + 22.0, 3.0, if i < f.done % 4 { tint } else { WHITE.alpha(0.16) });
+        }
+        let editing = self.editing("focus");
+        let (bh, bw) = (38.0, 124.0);
+        let by = y + BENTO_H - PAD - bh;
+        let bx = x + (w - if f.phase == 0 { bw } else { bw + 10.0 + bh }) / 2.0;
+        let hov = !editing && self.hovering(bx, by, bw, bh);
+        rect(c, bx, by, bw, bh, bh / 2.0, tint.alpha(if hov { 0.36 } else { 0.22 }));
+        border(c, bx, by, bw, bh, bh / 2.0, 1.0, tint.alpha(0.45));
+        let (icon, bl) = if f.phase == 0 { ("play", "Start") } else if f.end > 0 { ("pause", "Pauza") } else { ("play", "Wznów") };
+        let bs = st(13.0, 650.0);
+        let (blw, blh) = (width(t, bl, &bs), line_h(t, &bs));
+        let ix = bx + (bw - blw - 22.0) / 2.0;
+        c.icon(t, ix + 7.0, by + bh / 2.0, icon, 15.0, FG);
+        text(c, t, ix + 22.0, by + (bh - blh) / 2.0, bl, &bs, FG, true, None);
+        if !editing {
+            self.hits.push((bx, by, bw, bh, Hit::Focus("toggle")));
+        }
+        if f.phase != 0 {
+            let sx = bx + bw + 10.0;
+            let hov = !editing && self.hovering(sx, by, bh, bh);
+            rect(c, sx, by, bh, bh, bh / 2.0, WHITE.alpha(if hov { 0.22 } else { 0.10 }));
+            c.icon(t, sx + bh / 2.0, by + bh / 2.0, "reload", 16.0, FG2);
+            if !editing {
+                self.hits.push((sx, by, bh, bh, Hit::Focus("reset")));
+            }
+        }
+        self.finish(c, t, "focus", "Skupienie", x, y, w);
+    }
+
+    // ---------------- Rok: every day of the year as a dot (passed, today, to come), the calendar's days marked
+    pub(crate) fn year_card(&mut self, c: &mut Canvas, t: &mut Text, x: f32, y: f32, w: f32) {
+        let (cx, cy, cw) = (x + PAD, y + PAD, w - 2.0 * PAD);
+        let tm = crate::data::local(crate::data::now());
+        let y4 = (tm.tm_year + 1900) as i64;
+        let tint = Rgba::rgb8(0xb9, 0xa7, 0xf5, 1.0);
+        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((tint.alpha(0.15), 0.3, 0.8, 0.7)));
+        self.head(c, t, "year", "Rok", &y4.to_string(), x, y, w);
+        let marks = self.cfg.list("year", "marks");
+        let has = |k: &str| marks.iter().any(|m| m == k);
+        let jan1 = days(y4, 1, 1);
+        let ylen = (days(y4 + 1, 1, 1) - jan1) as usize;
+        let today = (tm.tm_yday as usize).min(ylen - 1);
+        // what the calendar has on each day: 1 an event, 2 a holiday
+        let mut mark = vec![0u8; ylen];
+        for e in self.cal["items"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+            let et = crate::data::local(e["start"].as_i64().unwrap_or(0));
+            let d = et.tm_yday as usize;
+            if et.tm_year != tm.tm_year || d >= ylen {
+                continue;
+            }
+            if e["holiday"].as_bool().unwrap_or(false) {
+                if has("holidays") {
+                    mark[d] = 2;
+                }
+            } else if has("events") && mark[d] == 0 {
+                mark[d] = 1;
+            }
+        }
+        let wkd = has("weekends");
+        let dot = |c: &mut Canvas, px: f32, py: f32, d: usize, r: f32| {
+            if d == today {
+                circle(c, px, py, r + 2.6, WHITE.alpha(0.22));
+                circle(c, px, py, r + 0.9, FG);
+                return;
+            }
+            let free = wkd && (jan1 + d as i64 + 3).rem_euclid(7) >= 5;
+            let col = match mark[d] {
+                2 => WARN.alpha(if d < today { 0.6 } else { 0.95 }),
+                1 if d > today => ACC.alpha(0.95),
+                _ if d < today => tint.alpha(if free { 0.5 } else { 0.85 }),
+                _ => WHITE.alpha(if free { 0.27 } else { 0.13 }),
+            };
+            circle(c, px, py, r, col);
+        };
+        let top = cy + 30.0;
+        if self.cfg.s("year", "view") == "grid" {
+            let cols = 25usize;
+            let pitch = cw / cols as f32;
+            for d in 0..ylen {
+                dot(c, cx + pitch * ((d % cols) as f32 + 0.5), top + 6.0 + pitch * ((d / cols) as f32 + 0.5), d, 3.1);
+            }
+        } else {
+            // a row a month, its initial in front
+            let (pitch, rp) = ((cw - 16.0) / 31.0, 17.0);
+            let ms = st(10.0, 650.0);
+            let mh = line_h(t, &ms);
+            let mut d0 = 0usize;
+            for m in 0..12usize {
+                let mlen = (days(if m == 11 { y4 + 1 } else { y4 }, if m == 11 { 1 } else { m as i64 + 2 }, 1) - days(y4, m as i64 + 1, 1)) as usize;
+                let ry = top + rp * (m as f32 + 0.5);
+                let ini: String = MONTHS[m].chars().take(1).collect();
+                text(c, t, cx, ry - mh / 2.0, &ini, &ms, if m == tm.tm_mon as usize { FG } else { FAINT }, true, None);
+                for k in 0..mlen {
+                    dot(c, cx + 16.0 + pitch * (k as f32 + 0.5), ry, d0 + k, 2.6);
+                }
+                d0 += mlen;
+            }
+        }
+        let fy = y + PAD + FOOT_Y;
+        rect(c, cx, fy - 11.0, cw, 1.0, 0.0, HAIR);
+        c.icon(t, cx + 7.0, fy + 12.0, "hourglass", 14.0, tint);
+        let left = ylen - today - 1;
+        let val = match left { 0 => "ostatni dzień".to_string(), 1 => "1 dzień".to_string(), n => format!("{n} dni") };
+        let (fs, ws) = (st(13.0, 600.0), st(12.0, 650.0).tnum());
+        let ww = width(t, &val, &ws);
+        let (flh, wlh) = (line_h(t, &fs), line_h(t, &ws));
+        text(c, t, cx + 22.0, fy + (24.0 - flh) / 2.0, "Do końca roku", &fs, FG, true, Some(cw - 22.0 - ww - 10.0));
+        text(c, t, cx + cw - ww, fy + (24.0 - wlh) / 2.0, &val, &ws, tint, true, None);
+        self.finish(c, t, "year", "Rok", x, y, w);
     }
 }
 
@@ -923,6 +1353,46 @@ mod tests {
         for (k, name) in WIDGETS {
             assert!(!name.is_empty() && !groups(k).is_empty(), "{k}");
         }
+    }
+    // Sieć: skipped samples hold the previous rate, a long silence starts the graph again
+    #[test]
+    fn net_history() {
+        let mut h = NetHist::default();
+        h.push(100.0, 2.0);
+        h.push(300.0, 6.0);
+        assert_eq!(h.hist.iter().copied().collect::<Vec<_>>(), vec![100.0, 100.0, 100.0, 300.0]);
+        assert_eq!(h.total, 1200.0);
+        assert_eq!(h.peak, 300.0);
+        h.push(50.0, 600.0);
+        assert_eq!(h.hist.len(), 1);
+        for _ in 0..200 {
+            h.push(1.0, 2.0);
+        }
+        assert_eq!(h.hist.len(), NET_CAP);
+        assert_eq!(scale_top(0.0), 102400.0);
+        assert!(scale_top(3.0 * 1048576.0) >= 3.3 * 1048576.0);
+    }
+    // Skupienie: start, pause keeps what was left, work ends in a break, the break in idle, a new day starts the count
+    #[test]
+    fn focus_phases() {
+        let mut f = Focus::default();
+        assert_eq!(f.tick(10, 300, 5), None);
+        f.toggle(1000, 1500);
+        assert!(f.running() && f.remaining(1100) == 1400);
+        f.toggle(1100, 1500);
+        assert!(!f.running() && f.remaining(9999) == 1400);
+        f.toggle(2000, 1500);
+        assert_eq!(f.end, 3400);
+        assert_eq!(f.tick(3399, 300, 5), None);
+        assert_eq!(f.tick(3400, 300, 5), Some(1));
+        assert_eq!((f.phase, f.end, f.done), (2, 3700, 1));
+        assert_eq!(f.tick(3700, 300, 5), Some(2));
+        assert_eq!((f.phase, f.end, f.done), (0, 0, 1));
+        f.tick(4000, 300, 6);
+        assert_eq!(f.done, 0);
+        f.toggle(5000, 60);
+        f.reset();
+        assert_eq!((f.phase, f.running()), (0, false));
     }
     #[test]
     fn dst_rules() {

@@ -560,6 +560,10 @@ impl App {
 
     pub fn slow_tick(&mut self) {
         self.dnd_auto();
+        // the focus timer ends on time even when the stats thread has nothing new to report
+        if self.desk.focus_tick() && self.desk.shows("focus") {
+            self.desk.dirty = true;
+        }
         self.idle.reap();
         self.idle_hold();
         // the screenshot thumbnail goes after 6 s (not while hovered)
@@ -2913,8 +2917,10 @@ impl App {
                 self.st.rx = rx;
                 // System + the music card's progress follow the 2 s stats, only while the desktop is bare
                 self.desk.stats = (c, mu, mt, rx);
+                self.desk.net.sample(rx);
+                let ended = self.desk.focus_tick();
                 let shown = self.desk.cfg.shown();
-                let live = shown.iter().any(|k| k == "system") || (shown.iter().any(|k| k == "music") && self.desk.player.as_ref().map(|p| p.playing).unwrap_or(false));
+                let live = shown.iter().any(|k| k == "system" || k == "net" || (k == "focus" && (ended || self.desk.focus.running()))) || (shown.iter().any(|k| k == "music") && self.desk.player.as_ref().map(|p| p.playing).unwrap_or(false));
                 if live && !self.desk_covered() {
                     self.desk.dirty = true;
                 }

@@ -1763,6 +1763,10 @@ fn main() {
                 } else if !what.is_empty() {
                     app.live = what.clone();
                 }
+                // MIST_WALL_T=seconds: the scene's clock at that moment (a train halfway across, a burst open)
+                if let Some(t) = std::env::var("MIST_WALL_T").ok().and_then(|t| t.parse::<f64>().ok()) {
+                    app.t = t;
+                }
                 bind(&app);
                 app.wall_frame(w, h, true);
             }
