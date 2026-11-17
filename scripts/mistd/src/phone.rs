@@ -526,16 +526,20 @@ fn caller() -> String {
         if let Some(i) = blk.find("android.title=") {
             let r = &blk[i + 14..];
             let line = r.lines().next().unwrap_or("");
-            // "String (Kasia)"
-            if let (Some(a), Some(b)) = (line.find(" ("), line.rfind(')')) {
-                let t = line[a + 2..b].trim();
-                if !t.is_empty() && line[..a].chars().all(|c| c.is_alphanumeric() || c == '_') {
-                    return t.to_string();
-                }
+            if let Some(t) = typed_title(line) {
+                return t;
             }
         }
     }
     String::new()
+}
+
+// "String (Kasia)" -> "Kasia". A title whose only ')' comes before " (" ("Ania :) (") made the slice panic.
+fn typed_title(line: &str) -> Option<String> {
+    let a = line.find(" (")?;
+    let b = line.rfind(')').filter(|b| *b >= a + 2)?;
+    let t = line[a + 2..b].trim();
+    (!t.is_empty() && line[..a].chars().all(|c| c.is_alphanumeric() || c == '_')).then(|| t.to_string())
 }
 
 /// A notification title (a name or a number) -> (name, number) through the contacts.
@@ -1247,6 +1251,13 @@ pub fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn typed_title_odd_parens() {
+        assert_eq!(super::typed_title("String (Kasia)").as_deref(), Some("Kasia"));
+        assert_eq!(super::typed_title("String :) ("), None);
+        assert_eq!(super::typed_title("String ()"), None);
+    }
+
     use super::*;
 
     #[test]

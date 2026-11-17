@@ -224,7 +224,7 @@ impl Wx {
                 }
                 let mm: f64 = r[i..=j].iter().map(|h| f(h, "pr")).sum();
                 let kind = |h: &Value| if snowy(h) { "Śnieg" } else { "Deszcz" };
-                t = (if nowcast.starts_with("opad za") { format!("{} za {}", kind(&r[0]), &nowcast[9..]) } else { format!("{} {}–{}:00", kind(&r[i]), hr(&r[i]), (hr(&r[j]) + 1) % 24) }) + &format!(" · {} mm", dec1(mm));
+                t = (if let Some(when) = nowcast.strip_prefix("opad za ") { format!("{} za {}", kind(&r[0]), when) } else { format!("{} {}–{}:00", kind(&r[i]), hr(&r[i]), (hr(&r[j]) + 1) % 24) }) + &format!(" · {} mm", dec1(mm));
                 i0 = i as i32;
                 i1 = j as i32;
                 p = if i < 4 { 8 } else if i < 10 { 5 } else { 3 };

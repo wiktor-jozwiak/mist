@@ -1,5 +1,15 @@
 #![allow(irrefutable_let_patterns)]
 
+// std's println!/eprintln! panic when the write fails (a full disk under the log file, a closed pipe): with
+// panic = "abort" one log line took the whole process down. These drop the error instead; being defined
+// before the modules, they shadow the std macros in the whole crate.
+macro_rules! eprintln {
+    ($($t:tt)*) => {{ use std::io::Write as _; let _ = writeln!(std::io::stderr(), $($t)*); }};
+}
+#[allow(unused_macros)]
+macro_rules! println {
+    ($($t:tt)*) => {{ use std::io::Write as _; let _ = writeln!(std::io::stdout(), $($t)*); }};
+}
 mod hit;
 mod snapswipe;
 mod prof;

@@ -45,7 +45,8 @@ pub fn norm(s: &str) -> String {
 // the calculator: + - * / % ^ and parentheses, "," as the decimal point
 pub fn calc(src: &str) -> Option<String> {
     let s = src.trim();
-    if s.is_empty() || !s.chars().all(|c| "0123456789+-*/().,%^ ".contains(c)) || !s.chars().any(|c| c.is_ascii_digit()) || !s.chars().any(|c| "+-*/^%".contains(c)) {
+    // the parser recurses per bracket/sign: a pasted wall of "(((" would overflow the stack
+    if s.is_empty() || s.len() > 256 || !s.chars().all(|c| "0123456789+-*/().,%^ ".contains(c)) || !s.chars().any(|c| c.is_ascii_digit()) || !s.chars().any(|c| "+-*/^%".contains(c)) {
         return None;
     }
     let toks: Vec<char> = s.replace(',', ".").chars().filter(|c| !c.is_whitespace()).collect();

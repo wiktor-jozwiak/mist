@@ -79,6 +79,16 @@ fn hint_bool(h: &HashMap<String, OwnedValue>, k: &str) -> bool {
     h.get(k).and_then(|v| bool::try_from(v.clone()).ok()).unwrap_or(false)
 }
 
+// text from any D-Bus client, cut to `n` characters: a multi-megabyte body was laid out on every paint of the
+// island and the notification centre and kept in the history file (300 entries)
+fn cap(mut s: String, n: usize) -> String {
+    if let Some((i, _)) = s.char_indices().nth(n) {
+        s.truncate(i);
+        s.push('…');
+    }
+    s
+}
+
 // image-data (iiibiiay) -> PNG file, returns (file path, width)
 fn save_image(v: &ZV, id: u32) -> Option<(String, u32)> {
     let ZV::Structure(s) = v else { return None };
@@ -165,8 +175,8 @@ impl Server {
         let mut n = Note {
             id,
             app: app_name.clone(),
-            summary,
-            body,
+            summary: cap(summary, 400),
+            body: cap(body, 4000),
             urgency: hint_int(&hints, "urgency").unwrap_or(1).clamp(0, 2) as u8,
             entry: hint_str(&hints, "desktop-entry"),
             value: hint_int(&hints, "value").map(|v| v as i32).unwrap_or(-1),
@@ -331,6 +341,12 @@ pub fn spawn(tx: Sender<Msg>, cmds: std::sync::mpsc::Receiver<Cmd>) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn text_is_capped() {
+        assert_eq!(cap("abc".into(), 3), "abc");
+        assert_eq!(cap("żółw".into(), 2), "żó…");
+        assert_eq!(cap("x".repeat(5_000_000), 4000).chars().count(), 4001);
+    }
     #[test]
     fn image_data_bounds() {
         // a 2x2 RGB picture with padded rows decodes

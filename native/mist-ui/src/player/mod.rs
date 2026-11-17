@@ -79,7 +79,7 @@ pub fn split_name(s: &str) -> Option<(String, String)> {
     let (a, t) = (a.trim(), clean_title(t));
     (!a.is_empty() && !t.is_empty() && a.chars().count() <= 60).then(|| (a.to_string(), t))
 }
-fn clean_title(t: &str) -> String {
+pub(crate) fn clean_title(t: &str) -> String {
     const JUNK: [&str; 12] = ["official", "video", "lyric", "audio", "visuali", "hd", "hq", "4k", "kbps", "download", "teledysk", "tekst"];
     let junk = |g: &str| {
         let g = g.to_lowercase();

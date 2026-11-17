@@ -178,7 +178,7 @@ fn menu_layout(c: &Connection, dest: &str, path: &str) -> Vec<MenuEntry> {
                     }
                 }
             }
-            let sub = if let Value::Array(a) = &f[2] { conv(&a.iter().map(|x| OwnedValue::try_from(x.try_clone().unwrap()).unwrap()).collect::<Vec<_>>()) } else { Vec::new() };
+            let sub = if let Value::Array(a) = &f[2] { conv(&a.iter().filter_map(|x| x.try_clone().ok().and_then(|v| OwnedValue::try_from(v).ok())).collect::<Vec<_>>()) } else { Vec::new() };
             if visible {
                 out.push(MenuEntry { id, label, enabled, separator: sep, toggle, submenu: sub });
             }

@@ -1728,7 +1728,8 @@ impl App {
                 }
                 IH::CopyLink(link) => {
                     spawn(&["wl-copy", "--", &link]);
-                    let preview = if link.len() > 30 { format!("{}…", &link[..28]) } else { link.clone() };
+                    // cut by characters: a byte index can land inside a multi-byte one and panic
+                    let preview = if link.chars().count() > 30 { format!("{}…", link.chars().take(28).collect::<String>()) } else { link.clone() };
                     self.island_copied(&format!("skopiowano link · {preview}"));
                 }
                 IH::OpenLink(link) => {

@@ -170,7 +170,7 @@ impl Query {
                     }
                     None => q.words.push(t.clone()),
                 }
-            } else if let (Some(op), Some(n)) = (t.chars().next().filter(|c| *c == '>' || *c == '<'), parse_size(&t[1..])) {
+            } else if let Some((op, n)) = t.chars().next().filter(|c| *c == '>' || *c == '<').and_then(|op| parse_size(&t[1..]).map(|n| (op, n))) {
                 if op == '>' {
                     q.min = Some(n);
                 } else {
@@ -209,7 +209,7 @@ impl Query {
     }
 }
 
-fn parse_size(s: &str) -> Option<u64> {
+pub(crate) fn parse_size(s: &str) -> Option<u64> {
     let s = s.trim_end_matches('b').trim_end_matches('i');
     let (num, mul) = match s.chars().last()? {
         'k' => (&s[..s.len() - 1], 1u64 << 10),

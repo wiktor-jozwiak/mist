@@ -2419,7 +2419,7 @@ pub fn phone_note(p: Option<&(String, String)>, ph: &crate::phone::State) -> Opt
     })
 }
 
-fn unescape_html(s: &str) -> String {
+pub(crate) fn unescape_html(s: &str) -> String {
     let once = |t: &str| -> String {
         t.replace("&lt;", "<")
             .replace("&gt;", ">")
@@ -2433,7 +2433,7 @@ fn unescape_html(s: &str) -> String {
     if s1.contains('&') { once(&s1) } else { s1 }
 }
 
-fn strip_tags(s: &str) -> String {
+pub(crate) fn strip_tags(s: &str) -> String {
     let u = unescape_html(s);
     let mut o = String::new();
     let mut tag = false;
@@ -2450,7 +2450,7 @@ fn strip_tags(s: &str) -> String {
 
 // Parses a phone notification (e.g. from Messenger via KDE Connect) into:
 // (chat_title, sender, latest_message)
-fn parse_phone_message(raw_summary: &str, raw_body: &str) -> (String, String, String) {
+pub(crate) fn parse_phone_message(raw_summary: &str, raw_body: &str) -> (String, String, String) {
     let s = unescape_html(raw_body);
     let (chat_title, rest) = match s.split_once(": ") {
         Some((w, r)) if !w.is_empty() && w.chars().count() <= 120 && !w.contains('\n') => {
@@ -2562,11 +2562,11 @@ pub fn extract_links(text: &str) -> Vec<String> {
             t = t.trim_end_matches(')');
         }
         let clean = t.trim_end_matches(|c: char| matches!(c, ']' | '}' | '>' | '"' | '\'' | '`' | ',' | ';' | '.' | '!' | '?' | '»' | '”'));
-        if (clean.starts_with("https://") || clean.starts_with("http://")) && clean.len() > 10 && clean[8..].contains('.') {
+        if (clean.starts_with("https://") || clean.starts_with("http://")) && clean.len() > 10 && clean.split_once("://").is_some_and(|(_, r)| r.contains('.')) {
             if !links.contains(&clean.to_string()) {
                 links.push(clean.to_string());
             }
-        } else if clean.starts_with("www.") && clean.len() > 7 && clean[4..].contains('.') {
+        } else if clean.starts_with("www.") && clean.len() > 7 && clean["www.".len()..].contains('.') {
             if !links.contains(&clean.to_string()) {
                 links.push(clean.to_string());
             }

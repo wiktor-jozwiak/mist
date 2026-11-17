@@ -242,13 +242,14 @@ fn kind_col(icon: &str) -> Rgba {
         _ => M_FG2,
     }
 }
-fn url_decode(s: &str) -> String {
+pub(crate) fn url_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            // bytes, not &s[..]: "%a" before a multi-byte character is not a char boundary
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(v);
                 i += 3;
                 continue;
@@ -275,7 +276,7 @@ fn recent_files() -> Vec<(String, i64)> {
     out
 }
 // 2026-10-15T09:12:33.123456Z -> unix ms (UTC)
-fn iso_ms(s: &str) -> i64 {
+pub(crate) fn iso_ms(s: &str) -> i64 {
     let n: Vec<i64> = s.split(|c: char| !c.is_ascii_digit()).filter(|x| !x.is_empty()).take(6).filter_map(|x| x.parse().ok()).collect();
     if n.len() < 6 {
         return 0;
@@ -291,7 +292,7 @@ fn iso_ms(s: &str) -> i64 {
 }
 // ---------------------------------------------------------------- quick add ("jutro 15 dentysta")
 // what the search field says about an event: its title, day, start (h, m) or all day, length in minutes
-struct QuickEv {
+pub(crate) struct QuickEv {
     title: String,
     day: Day,
     at: Option<(i32, i32)>,
@@ -315,7 +316,7 @@ fn hm_of(n: &str) -> Option<(i32, i32)> {
     ((0..24).contains(&h) && (0..60).contains(&m) && n.len() >= 4).then_some((h, m))
 }
 // only when the text names a day, a date or a clock time, and something is left as the title
-fn quick_event(raw: &str, td: Day, now_hm: (i32, i32)) -> Option<QuickEv> {
+pub(crate) fn quick_event(raw: &str, td: Day, now_hm: (i32, i32)) -> Option<QuickEv> {
     let words: Vec<&str> = raw.split_whitespace().collect();
     if words.len() < 2 {
         return None;
@@ -410,7 +411,7 @@ fn quick_event(raw: &str, td: Day, now_hm: (i32, i32)) -> Option<QuickEv> {
     };
     Some(QuickEv { title, day: day_, at, mins })
 }
-fn url_enc(s: &str) -> String {
+pub(crate) fn url_enc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 fn gcal_stamp(ts: i64) -> String {

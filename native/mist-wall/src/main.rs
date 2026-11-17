@@ -11,6 +11,16 @@
 //    resolution into a texture (every 2nd frame), shaders/sky.frag over it (on the wallpaper's ticks, 20 fps alone), in a Background
 //    surface at the card's place ($XDG_RUNTIME_DIR/mist/sky.json, written by mist-ui, which draws the card's
 //    text above it on the Bottom layer).
+// std's println!/eprintln! panic when the write fails (a full disk under the log file, a closed pipe): with
+// panic = "abort" one log line took the whole process down. These drop the error instead; being defined
+// before the modules, they shadow the std macros in the whole crate.
+macro_rules! eprintln {
+    ($($t:tt)*) => {{ use std::io::Write as _; let _ = writeln!(std::io::stderr(), $($t)*); }};
+}
+#[allow(unused_macros)]
+macro_rules! println {
+    ($($t:tt)*) => {{ use std::io::Write as _; let _ = writeln!(std::io::stdout(), $($t)*); }};
+}
 #[path = "../../common/astro.rs"]
 mod astro;
 #[path = "../../common/paths.rs"]
@@ -1137,7 +1147,7 @@ impl App {
             let u = self.uniforms(1.0, 1.0);
             let speed = p["speed"].as_f64().unwrap_or(1.0) as f32 * presets::tempo(&self.tempo) * u.wind_k * (1.0 + 0.4 * self.energy);
             if self.animate(primary_monitor()) {
-                self.t += speed as f64 * dt;
+                self.t = wrap_t(self.t + speed as f64 * dt);
             }
             for i in 0..self.surfs.len() {
                 if self.surfs[i].kind != Kind::Wall || self.surfs[i].egl_surf.is_none() {
@@ -1185,7 +1195,7 @@ impl App {
             let live = self.prev.key.strip_prefix("live:").and_then(|id| presets::get(&self.presets, id));
             if let Some(p) = live {
                 let u = self.uniforms_of(p, 1.0, 1.0, 0.0);
-                self.prev.t += (p["speed"].as_f64().unwrap_or(1.0) as f32 * presets::tempo(&self.tempo) * u.wind_k) as f64 * dt;
+                self.prev.t = wrap_t(self.prev.t + (p["speed"].as_f64().unwrap_or(1.0) as f32 * presets::tempo(&self.tempo) * u.wind_k) as f64 * dt);
             }
             let fading = self.prev_fading();
             if !fading && self.prev.fade.is_some() {
@@ -1612,6 +1622,25 @@ fn read_sky() -> Option<(i32, i32, i32, i32)> {
 
 #[path = "../../mist-ui/src/crash.rs"]
 mod crash;
+
+// scene time goes to the shaders as f32: unbounded it lost precision with uptime (a step of 1/64 s after
+// 3 days, 1/16 s after 10, coarser than a 60 Hz frame: motion stuttered). Kept under 20000 s (steps under
+// 2 ms); the wrap is one cut every few hours of visible animation, like the start at now % 10000.
+fn wrap_t(t: f64) -> f64 {
+    if t > 20000.0 { t - 10000.0 } else { t }
+}
+
+#[cfg(test)]
+mod wrap_tests {
+    #[test]
+    fn time_stays_precise() {
+        let mut t = 0.0;
+        for _ in 0..(30 * 86400 * 60 / 1000) {
+            t = super::wrap_t(t + 1000.0 / 60.0);
+        }
+        assert!(t <= 20000.0 && (t as f32 + 1.0 / 60.0) as f64 - t as f32 as f64 > 0.016);
+    }
+}
 
 fn main() {
     crash::install("mist-wall");
