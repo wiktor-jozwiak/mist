@@ -14,6 +14,7 @@ use smithay::{
         session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
     },
 };
+use smithay::reexports::{wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1, wayland_server::Resource};
 
 use crate::MistComp;
 
@@ -21,6 +22,19 @@ use crate::MistComp;
 pub struct Lock {
     /// output name -> its lock surface
     pub surfaces: HashMap<String, LockSurface>,
+    /// the lock object of the client holding the lock: only it may unlock
+    pub owner: Option<ExtSessionLockV1>,
+    /// an unlock request waits for the end of the dispatch (see unlock())
+    unlock_check: bool,
+}
+
+/// Mist's own lock program (`mist-ui-bin lock`, PAM behind its unlock): the only client that may take over
+/// a lock whose client died. Anything else would turn "kill the lock client" into an unlock.
+fn is_lock_program(pid: i32) -> bool {
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+    let name = exe.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().trim_end_matches(" (deleted)").to_string()).unwrap_or_default();
+    let args = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    matches!(name.as_str(), "mist-ui-bin" | "mist-ui") && args.split(|b| *b == 0).nth(1) == Some(b"lock".as_slice())
 }
 
 impl SessionLockHandler for MistComp {
@@ -29,6 +43,19 @@ impl SessionLockHandler for MistComp {
     }
 
     fn lock(&mut self, confirmation: SessionLocker) {
+        let lk = confirmation.ext_session_lock().clone();
+        if self.locked {
+            // ext-session-lock: a second lock while one is held gets `finished` (dropping the locker sends it).
+            // Granting it let any client unlock the session with that second lock's unlock_and_destroy.
+            let owner_alive = self.lock.owner.as_ref().is_some_and(|o| o.is_alive());
+            let pid = lk.client().and_then(|c| c.get_credentials(&self.display_handle).ok()).map(|c| c.pid).unwrap_or(0);
+            if owner_alive || !is_lock_program(pid) {
+                tracing::warn!("session lock refused (already locked, pid {pid})");
+                return;
+            }
+            tracing::info!("session lock taken over by pid {pid} (the previous lock client is gone)");
+        }
+        self.lock.owner = Some(lk);
         tracing::info!("session locked");
         self.locked = true;
         // nothing but black (or lock surfaces) is drawn from the next frame on
@@ -42,15 +69,25 @@ impl SessionLockHandler for MistComp {
     }
 
     fn unlock(&mut self) {
-        tracing::info!("session unlocked");
-        self.locked = false;
-        self.lock.surfaces.clear();
-        let top = self.top_window(None);
-        self.focus_window(top.as_ref());
-        self.force_full = true;
-        self.dirty = true;
+        // smithay calls this for unlock_and_destroy on any lock object, also one that got `finished` (it posts a
+        // protocol error and goes on). Only the owner's counts: that request destroys the owner's object, so
+        // the check runs once the request is done, and a live owner means someone else asked.
+        if self.lock.unlock_check {
+            return;
+        }
+        self.lock.unlock_check = true;
+        self.loop_handle.insert_idle(|st| {
+            st.lock.unlock_check = false;
+            if st.lock.owner.as_ref().is_some_and(|o| o.is_alive()) {
+                tracing::warn!("unlock from a client that does not hold the lock: ignored");
+                return;
+            }
+            st.lock.owner = None;
+            if st.locked {
+                st.finish_unlock();
+            }
+        });
     }
-
     fn new_surface(&mut self, surface: LockSurface, wl_output: WlOutput) {
         let Some(output) = Output::from_resource(&wl_output) else { return };
         if let Some(mode) = output.current_mode() {
@@ -114,5 +151,18 @@ impl MistComp {
         if self.inhibitors.len() != n {
             self.idle.set_is_inhibited(!self.inhibitors.is_empty());
         }
+    }
+}
+
+
+impl MistComp {
+    fn finish_unlock(&mut self) {
+        tracing::info!("session unlocked");
+        self.locked = false;
+        self.lock.surfaces.clear();
+        let top = self.top_window(None);
+        self.focus_window(top.as_ref());
+        self.force_full = true;
+        self.dirty = true;
     }
 }

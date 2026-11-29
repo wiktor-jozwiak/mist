@@ -45,7 +45,7 @@ pub struct NotifCenter {
     hover_group: String,
 }
 
-fn clean(s: &str) -> String {
+pub(crate) fn clean(s: &str) -> String {
     let u = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&nbsp;", " ").replace("&amp;", "&");
     let mut out = String::new();
     let mut tag = false;

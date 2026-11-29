@@ -3,7 +3,7 @@
 // the desktop widgets: white text stays readable, the teal accent (#8ad6d0) fits every palette.
 // mode: 0 glow, 1 aurora, 2 nebula, 3 silk, 4 lava, 5 horizon, 6 bokeh, 7 caustics, 8 rain on glass, 9 topo,
 // 10 synthwave, 11 stars, 12 dunes, 13 mesh, 14 mountains, 15 light waves, 16 snow, 17 fireflies, 18 dots,
-// 19 cells, 20 smoke, 21 pond. shader: "toon" -> shaders/toon.frag (its own modes 0..15), "fx" -> shaders/fx.frag (0..21), res = render scale. weather: the scene itself follows the weather (LiveWall.weatherMode).
+// 19 cells, 20 smoke, 21 pond. shader: "toon" -> shaders/toon.frag (its own modes 0..15), "fx" -> shaders/fx.frag (0..31), res = render scale. weather: the scene itself follows the weather (LiveWall.weatherMode).
 // stars / vig / bright -> shader `opt`. auto: palette follows the real sun (and the weather), see day().
 // sun (horizon without auto): [x, y, disc size, strength], strength < 0 = moon.
 var list = [
@@ -49,7 +49,7 @@ var list = [
     { id: "code", desc: "Spadające kolumny znaków jak w terminalu hakera.", cat: "live", shader: "fx", res: 1, name: "Kod", mode: 2, c: ["#010402", "#0a3a1a", "#2ad06a", "#c8ffd8"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "code2", desc: "Deszcz znaków w turkusie pod kolor widżetów.", cat: "live", shader: "fx", res: 1, name: "Kod turkus", mode: 2, c: ["#01040a", "#0a2a3a", "#3ac0d0", "#d8ffff"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "storm", desc: "Kłębiące się chmury, deszcz i rzadkie, łagodne błyski.", cat: "live", shader: "fx", res: 0.5, name: "Burza", mode: 4, c: ["#04060c", "#1a2236", "#2a3450", "#b8c8ff"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
-    { id: "fire", desc: "Trzaskające ognisko w lesie, iskry lecą w górę.", cat: "live", shader: "fx", res: 0.5, name: "Ognisko", mode: 5, c: ["#04030a", "#141026", "#1a1a1a", "#ff8a3a"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
+    { id: "fire", desc: "Trzaskające ognisko w lesie, iskry lecą w górę.", cat: "live", shader: "fx", res: 0.5, name: "Ognisko", mode: 5, c: ["#03050c", "#0e1830", "#ff4a14", "#ffa83a"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "fireworks", desc: "Wybuchające fajerwerki nad miastem.", cat: "live", shader: "fx", res: 0.5, name: "Fajerwerki", mode: 6, c: ["#03040c", "#1a1a40", "#f05aa8", "#ffd060"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "fireworks2", desc: "Złote i błękitne fajerwerki.", cat: "live", shader: "fx", res: 0.5, name: "Sylwester", mode: 6, c: ["#02030a", "#0a1a3a", "#8ad6ff", "#ffe08a"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "galaxy", desc: "Obracająca się galaktyka spiralna.", cat: "live", shader: "fx", res: 0.5, name: "Galaktyka", mode: 7, c: ["#020208", "#3a2a8a", "#3ac0e0", "#ffd8a8"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
@@ -59,7 +59,7 @@ var list = [
     { id: "plexus2", desc: "Sieć świecących punktów w lawendzie.", cat: "live", shader: "fx", res: 0.75, name: "Konstelacje", mode: 11, c: ["#05030c", "#2a1a5a", "#b48ad6", "#ffd8f0"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "eq", desc: "Słupki equalizera, z muzyką rosną.", cat: "live", shader: "fx", res: 0.5, name: "Equalizer", mode: 12, c: ["#03040a", "#1a3a8a", "#3ac0e0", "#f05aa8"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "eq2", desc: "Equalizer w barwach starego wzmacniacza.", cat: "live", shader: "fx", res: 0.5, name: "Equalizer retro", mode: 12, c: ["#050305", "#3a1a0a", "#ffb03a", "#ff4a3a"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
-    { id: "orbits", desc: "Planety krążą po orbitach wokół słońca.", cat: "live", shader: "fx", res: 0.5, name: "Układ planet", mode: 13, c: ["#020308", "#2a3a6a", "#3ac0e0", "#ffd080"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
+    { id: "orbits", desc: "Planety krążą po orbitach wokół słońca.", cat: "live", shader: "fx", res: 0.5, name: "Układ planet", mode: 13, c: ["#010207", "#2a2a6a", "#3ac0e0", "#ffd890"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "bubbles", desc: "Mieniące się bańki mydlane unoszą się w górę.", cat: "live", shader: "fx", res: 0.5, name: "Bańki", mode: 14, c: ["#040810", "#1a3a5a", "#3ac0e0", "#ffffff"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "meteors", desc: "Spadające gwiazdy co chwilę przecinają niebo.", cat: "live", shader: "fx", res: 0.75, name: "Deszcz meteorów", mode: 15, c: ["#020410", "#1a2a5a", "#3a5aa8", "#c8e0ff"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
     { id: "meadow", desc: "Trawa faluje na wietrze o zachodzie, lecą ptaki.", cat: "live", shader: "fx", res: 0.5, name: "Łąka", mode: 16, c: ["#0a0610", "#3a3a8a", "#3a6a3a", "#ff9a6a"], stars: 0, vig: 0.6, bright: 0.92, speed: 1 },
@@ -76,6 +76,18 @@ var list = [
     { id: "planet", desc: "Planeta z pierścieniami w świetle odległej gwiazdy.", cat: "live", shader: "fx", res: 0.5, name: "Pierścienie", mode: 25, c: ["#010205", "#141a3a", "#c89a6a", "#f0dcb0"], stars: 0, vig: 0.55, bright: 0.95, speed: 1 },
     { id: "layers", desc: "Miękkie warstwy fal, które powoli się przesuwają.", cat: "live", shader: "fx", res: 0.5, name: "Warstwy", mode: 26, c: ["#070b18", "#18285a", "#3a6ab0", "#9ad0f0"], stars: 0, vig: 0.55, bright: 0.95, speed: 1 },
     { id: "layers2", desc: "Warstwy fal w kolorach zachodu słońca.", cat: "live", shader: "fx", res: 0.5, name: "Warstwy zachód", mode: 26, c: ["#120710", "#3a1a3a", "#c0566a", "#f0a870"], stars: 0, vig: 0.55, bright: 0.95, speed: 1 },
+    { id: "deep", desc: "Meduzy unoszą się w snopach światła z powierzchni.", cat: "live", shader: "fx", res: 0.5, name: "Głębina", mode: 27, c: ["#01060f", "#0a3a5a", "#3ac0e0", "#b48ad6"], stars: 0, vig: 0.55, bright: 0.95, speed: 1 },
+    { id: "deep2", desc: "Różowe i bursztynowe meduzy w fioletowej toni.", cat: "live", shader: "fx", res: 0.5, name: "Meduzy", mode: 27, c: ["#06030f", "#2a1a5a", "#f05aa8", "#ffb86a"], stars: 0, vig: 0.55, bright: 0.95, speed: 1 },
+    { id: "eclipse", desc: "Całkowite zaćmienie: korona Słońca wokół czarnej tarczy.", cat: "live", shader: "fx", res: 0.5, name: "Zaćmienie", mode: 28, c: ["#020206", "#141a3a", "#ff9a4a", "#fff0d0"], stars: 0, vig: 0.5, bright: 0.95, speed: 1 },
+    { id: "eclipse2", desc: "Zaćmienie w zimnym, błękitnym świetle.", cat: "live", shader: "fx", res: 0.5, name: "Zaćmienie błękit", mode: 28, c: ["#01030a", "#0a1a3a", "#3a8ad0", "#d8f0ff"], stars: 0, vig: 0.5, bright: 0.95, speed: 1 },
+    { id: "lanterns", desc: "Lampiony wznoszą się nad spokojną wodą i odbijają się w niej.", cat: "live", shader: "fx", res: 0.5, name: "Lampiony", mode: 29, c: ["#040612", "#1a2450", "#ff8a3a", "#ffd890"], stars: 0, vig: 0.5, bright: 0.95, speed: 1 },
+    { id: "sakura", desc: "Kwitnąca gałąź wiśni, księżyc i opadające płatki.", cat: "live", shader: "fx", res: 0.75, name: "Sakura", mode: 30, c: ["#0a0614", "#2a1a4a", "#ff9ac0", "#ffe8f0"], stars: 0, vig: 0.5, bright: 0.95, speed: 1 },
+    { id: "crystal", desc: "Tafla kryształu z trójkątów, światło wędruje po ściankach.", cat: "live", shader: "fx", res: 0.75, name: "Kryształ", mode: 31, c: ["#04060e", "#1a2a6a", "#3ac0e0", "#b48ad6"], stars: 0, vig: 0.55, bright: 0.92, speed: 1 },
+    { id: "amber", desc: "Kryształ w kolorach bursztynu i miodu.", cat: "live", shader: "fx", res: 0.75, name: "Bursztyn", mode: 31, c: ["#0a0502", "#5a2a0a", "#e08a2a", "#ffe0a0"], stars: 0, vig: 0.55, bright: 0.92, speed: 1 },
+    { id: "train", desc: "Nocny pociąg jedzie przez wiadukt nad jeziorem, okna świecą w wodzie.", cat: "live", shader: "fx", res: 0.75, name: "Nocny pociąg", mode: 32, c: ["#03050e", "#16224a", "#8ad6ff", "#ffc878"], stars: 0, vig: 0.5, bright: 0.95, speed: 1 },
+    { id: "train2", desc: "Ten sam pociąg pod fioletowym niebem zmierzchu.", cat: "live", shader: "fx", res: 0.75, name: "Pociąg o zmierzchu", mode: 32, c: ["#0a0614", "#3a2050", "#f05aa8", "#ffb070"], stars: 0, vig: 0.5, bright: 0.95, speed: 1 },
+    { id: "islands", desc: "Latające wyspy nad morzem chmur, wodospady spadają w mgłę.", cat: "live", shader: "fx", res: 0.75, name: "Latające wyspy", mode: 33, c: ["#0e1430", "#3a4a8a", "#e08a6a", "#ffd2a0"], stars: 0, vig: 0.45, bright: 0.95, speed: 1 },
+    { id: "islands2", desc: "Wyspy w chłodnym, porannym świetle.", cat: "live", shader: "fx", res: 0.75, name: "Wyspy o świcie", mode: 33, c: ["#0a1a30", "#2a6a9a", "#8ad0d8", "#fff0c8"], stars: 0, vig: 0.45, bright: 0.95, speed: 1 },
     { id: "rain", desc: "Krople spływają po szybie, za nią rozmyte światła miasta.", cat: "live", name: "Deszcz na szybie", mode: 8, c: ["#04060c", "#1a2a44", "#e0a050", "#8ad6d0"], stars: 0, vig: 0.8, bright: 0.9, speed: 1 },
     { id: "stars", desc: "Dryfujące gwiazdy, co jakiś czas spadająca gwiazda.", cat: "live", name: "Gwiazdy", mode: 11, c: ["#02040a", "#0a1430", "#24306a", "#6a5aa0"], stars: 0, vig: 0.8, bright: 0.9, speed: 1 },
     { id: "fireflies", desc: "Świetliki nad łąką pod nocnym niebem.", cat: "live", name: "Świetliki", mode: 17, c: ["#020406", "#0a1a24", "#2a4a3a", "#d8e070"], stars: 0.6, vig: 0.8, bright: 0.95, speed: 1 },

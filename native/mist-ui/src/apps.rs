@@ -334,15 +334,20 @@ fn fix(d: &mut Dir, ty: &str, thr: u32) {
 pub fn decode(path: &str, size: u32) -> Option<Image> {
     let mut pm = tiny_skia::Pixmap::new(size, size)?;
     if path.ends_with(".svg") || path.ends_with(".svgz") {
-        let data = std::fs::read(path).ok()?;
-        let tree = resvg::usvg::Tree::from_data(&data, &resvg::usvg::Options::default()).ok()?;
+        let data = crate::img::read_regular(path, 16 << 20)?;
+        // no pictures from other files (<image href="/dev/zero"> or a FIFO hung the UI thread); data: URLs stay
+        let opt = resvg::usvg::Options {
+            image_href_resolver: resvg::usvg::ImageHrefResolver { resolve_string: Box::new(|_, _| None), ..Default::default() },
+            ..Default::default()
+        };
+        let tree = resvg::usvg::Tree::from_data(&data, &opt).ok()?;
         let s = tree.size();
         let k = size as f32 / s.width().max(s.height());
         let tx = (size as f32 - s.width() * k) / 2.0;
         let ty = (size as f32 - s.height() * k) / 2.0;
         resvg::render(&tree, tiny_skia::Transform::from_row(k, 0.0, 0.0, k, tx, ty), &mut pm.as_mut());
     } else {
-        let src = tiny_skia::Pixmap::load_png(path).ok()?;
+        let src = tiny_skia::Pixmap::decode_png(&crate::img::read_regular(path, 16 << 20)?).ok()?;
         let k = size as f32 / src.width().max(src.height()) as f32;
         let paint = tiny_skia::PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() };
         let tx = (size as f32 - src.width() as f32 * k) / 2.0;

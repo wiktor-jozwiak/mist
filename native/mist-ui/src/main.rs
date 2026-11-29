@@ -3,6 +3,16 @@
 //   mist-ui            run (bars on every monitor)
 //   mist-ui --test     one bar on HDMI-A-1 in the Overlay layer, no exclusive zone (side by side check)
 //   mist-ui --png <out.png> '<state json>'   render a bar into a PNG
+// std's println!/eprintln! panic when the write fails (a full disk under the log file, a closed pipe): with
+// panic = "abort" one log line took the whole process down. These drop the error instead; being defined
+// before the modules, they shadow the std macros in the whole crate.
+macro_rules! eprintln {
+    ($($t:tt)*) => {{ use std::io::Write as _; let _ = writeln!(std::io::stderr(), $($t)*); }};
+}
+#[allow(unused_macros)]
+macro_rules! println {
+    ($($t:tt)*) => {{ use std::io::Write as _; let _ = writeln!(std::io::stdout(), $($t)*); }};
+}
 mod anim;
 mod app;
 mod apps;
@@ -54,6 +64,8 @@ mod wincap;
 mod devtools;
 mod winpick;
 mod deskwidgets;
+#[cfg(test)]
+mod fuzz;
 #[path = "../../common/astro.rs"]
 mod astro;
 #[path = "../../common/tokens.rs"]
@@ -165,11 +177,19 @@ fn main() {
         d.cal = rd("calendar");
         // the extra widgets: fixed stats and a demo player (cover = the first cached art), so checks are stable
         d.stats = (23, 9.4, 31.2, 2.4 * 1048576.0);
+        // Sieć: a fixed two minutes; Skupienie: a session with 18 minutes to go, two done
+        for i in 0..deskwidgets::NET_CAP {
+            let k = i as f64;
+            d.net.push((1.6 + 1.2 * (k * 0.21).sin() + 0.9 * (k * 0.057 + 1.0).sin().max(0.0) * (k * 0.9).cos().abs()) * 1048576.0, 2.0);
+        }
+        // Urządzenia: a desktop (no battery), the phone charging, headphones on Bluetooth
+        d.devs = (None, Some(bar::Phone { pair: false, charging: true, battery: 64 }), true, Some(Some(0.82)));
+        d.focus = deskwidgets::Focus { phase: 1, end: data::now() + 18 * 60, left: 0, done: 2, day: 0 };
         let art = std::fs::read_dir(format!("{}/.cache/mist", std::env::var("HOME").unwrap_or_default())).ok().and_then(|mut r| r.find_map(|e| e.ok().map(|e| e.path()).filter(|p| p.file_name().map(|n| n.to_string_lossy().starts_with("art-")).unwrap_or(false)).map(|p| p.to_string_lossy().to_string()))).unwrap_or_default();
         d.player = Some(media::Player { identity: "Spotify".into(), playing: true, title: "Midnight City".into(), artist: "M83".into(), album: "Hurry Up, We're Dreaming".into(), art, length: 243.0, position: 97.0, can_next: true, can_prev: true, can_toggle: true, ..Default::default() });
         // MIST_EDIT=garmin,running,weather: those cards turned to their settings (the backs settled)
         if let Ok(e) = std::env::var("MIST_EDIT") {
-            for k in ["garmin", "running", "music", "calendar", "system", "clocks"] {
+            for k in ["garmin", "running", "music", "calendar", "system", "clocks", "net", "focus", "year"] {
                 if e.split(',').any(|x| x == k) {
                     d.editing.insert(k, true);
                 }
@@ -519,6 +539,15 @@ fn main() {
     sys::audio(tx.clone());
     sys::stats(tx.clone());
     if std::env::var("MIST_UI_DEBUG").is_ok() { eprintln!("dbg: before state_files"); }
+    // clipboard history, notifications (one-time codes), health data: only for this user, also where home
+    // directories are readable by others (0755 on Debian/Ubuntu)
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let h = std::env::var("HOME").unwrap_or_default();
+        for d in [".cache/mist", ".local/state/mist", ".config/mist", ".local/share/mist"] {
+            let _ = std::fs::set_permissions(format!("{h}/{d}"), std::fs::Permissions::from_mode(0o700));
+        }
+    }
     sys::state_files(tx.clone());
     if native_services {
         // the services Quickshell ran: notifications, players, data, phone, the island's event sources

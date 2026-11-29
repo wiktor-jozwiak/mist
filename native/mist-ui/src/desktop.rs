@@ -246,6 +246,8 @@ pub enum Hit {
     Media(&'static str),
     // the note card: open its file
     Note,
+    // the focus card: its buttons (toggle / reset)
+    Focus(&'static str),
 }
 pub type Hits = Vec<(f32, f32, f32, f32, Hit)>;
 pub fn hit_at(h: &Hits, x: f32, y: f32) -> Option<Hit> {
@@ -256,7 +258,7 @@ pub fn hit_at(h: &Hits, x: f32, y: f32) -> Option<Hit> {
 // every widget that can take a place in the bento row (key, name); weather is the wide one
 // the weather sky's landscapes, in the order mist-wall numbers them (sky.json "land")
 pub const LANDS: [&str; 5] = ["fields", "lake", "mountains", "city", "sea"];
-pub const WIDGETS: [(&str, &str); 12] = [("weather", "Pogoda"), ("garmin", "Garmin"), ("running", "Bieganie"), ("music", "Muzyka"), ("calendar", "Kalendarz"), ("system", "System"), ("clocks", "Zegary"), ("note", "Notatka"), ("time", "Czas"), ("astro", "Słońce i Księżyc"), ("photo", "Zdjęcie"), ("devices", "Urządzenia")];
+pub const WIDGETS: [(&str, &str); 15] = [("weather", "Pogoda"), ("garmin", "Garmin"), ("running", "Bieganie"), ("music", "Muzyka"), ("calendar", "Kalendarz"), ("system", "System"), ("clocks", "Zegary"), ("note", "Notatka"), ("time", "Czas"), ("astro", "Słońce i Księżyc"), ("photo", "Zdjęcie"), ("devices", "Urządzenia"), ("net", "Sieć"), ("focus", "Skupienie"), ("year", "Rok")];
 pub fn widget_name(k: &str) -> &'static str {
     WIDGETS.iter().find(|w| w.0 == k).map(|w| w.1).unwrap_or("")
 }
@@ -273,6 +275,9 @@ pub fn widget_icon(k: &str) -> &'static str {
         "astro" => "sunMoon",
         "photo" => "photo",
         "devices" => "battery",
+        "net" => "activity",
+        "focus" => "target",
+        "year" => "grid",
         _ => "clock",
     }
 }
@@ -289,6 +294,9 @@ pub fn widget_color(k: &str) -> Rgba {
         "astro" => Rgba::rgb8(0xbf, 0x5a, 0xf2, 1.0),
         "photo" => Rgba::rgb8(0x64, 0xd2, 0xff, 1.0),
         "devices" => Rgba::rgb8(0x34, 0xc7, 0x59, 1.0),
+        "net" => Rgba::rgb8(0x0a, 0x84, 0xff, 1.0),
+        "focus" => Rgba::rgb8(0xff, 0x6b, 0x5e, 1.0),
+        "year" => Rgba::rgb8(0x8e, 0x7c, 0xf0, 1.0),
         _ => Rgba::rgb8(0xff, 0xcc, 0x00, 1.0),
     }
 }
@@ -386,6 +394,19 @@ pub fn groups(card: &str) -> Vec<Group> {
         "astro" => vec![
             g("Widok", "view", false, 0, 0, &[(s("both"), "Oba"), (s("sun"), "Słońce"), (s("moon"), "Księżyc")]),
         ],
+        "net" => vec![
+            g("Wykres", "style", false, 0, 0, &[(s("area"), "Linia"), (s("bars"), "Słupki")]),
+            g("Stopka", "foot", false, 0, 0, &[(s("total"), "Pobrane dane"), (s("peak"), "Szczyt"), (s("hide"), "Ukryj")]),
+        ],
+        "focus" => vec![
+            g("Praca", "work", false, 0, 0, &[(json!(15), "15 min"), (json!(25), "25 min"), (json!(45), "45 min"), (json!(60), "60 min")]),
+            g("Przerwa", "rest", false, 0, 0, &[(json!(5), "5 min"), (json!(10), "10 min"), (json!(15), "15 min")]),
+            g("Powiadomienie", "notify", false, 0, 0, &[(s("show"), "Pokaż"), (s("hide"), "Ukryj")]),
+        ],
+        "year" => vec![
+            g("Układ", "view", false, 0, 0, &[(s("months"), "Miesiące"), (s("grid"), "Siatka")]),
+            g("Zaznacz", "marks", true, 0, 0, &[(s("events"), "Wydarzenia"), (s("holidays"), "Święta"), (s("weekends"), "Weekendy")]),
+        ],
         _ => vec![
             g("Główna liczba", "hero", false, 0, 0, &[(s("race"), "Do startu"), (s("week"), "Tydzień"), (s("year"), "Rok")]),
             g("Pokaż", "show", true, 0, 0, &[(s("strip"), "Dni do startu"), (s("workout"), "Trening dnia"), (s("p5"), "Prognoza 5 km")]),
@@ -408,6 +429,9 @@ fn defaults() -> Value {
         "note": { "size": "normal", "look": "glass" },
         "time": { "show": ["day", "week", "month", "year"], "count": "event" },
         "astro": { "view": "both" },
+        "net": { "style": "area", "foot": "total" },
+        "focus": { "work": 25, "rest": 5, "notify": "show" },
+        "year": { "view": "months", "marks": ["events", "holidays", "weekends"] },
         "garmin": { "hero": "ready", "vitals": ["sleep", "hrv", "rhr", "stress"], "foot": "insight" },
         "weather": { "hero": "temp", "metric": "temp", "land": "fields", "fx": "soft", "astro": "show", "hours": 24, "days": "show", "insights": ["rain", "run", "wear", "wind", "light", "tomorrow"] },
         "running": { "hero": "race", "show": ["strip", "workout", "p5"], "foot": "last" }
@@ -842,6 +866,9 @@ pub struct Desk {
     pub devs: (Option<crate::sys::Bat>, Option<crate::bar::Phone>, bool, Option<Option<f32>>),
     // Zdjęcie: what was picked (key, path, the decoded picture)
     pub photo: Option<(String, String, Option<Pixmap>)>,
+    // Sieć: the download history; Skupienie: the timer
+    pub net: crate::deskwidgets::NetHist,
+    pub focus: crate::deskwidgets::Focus,
 }
 
 pub fn stage_h(t: &mut Text) -> f32 {
@@ -886,6 +913,8 @@ impl Desk {
             media_req: None,
             devs: (None, None, false, None),
             photo: None,
+            net: Default::default(),
+            focus: crate::deskwidgets::Focus::load(),
         }
     }
     pub fn editing(&self, card: &str) -> bool {
@@ -992,6 +1021,9 @@ impl Desk {
                 "astro" => self.astro_card(&mut c, t, x, y, w),
                 "photo" => self.photo_card(&mut c, t, x, y, w),
                 "devices" => self.devices_card(&mut c, t, x, y, w),
+                "net" => self.net_card(&mut c, t, x, y, w),
+                "focus" => self.focus_card(&mut c, t, x, y, w),
+                "year" => self.year_card(&mut c, t, x, y, w),
                 _ => {}
             }
         }
@@ -1424,6 +1456,14 @@ impl Desk {
             Some(Hit::Media(cmd)) => {
                 self.media_req = Some(cmd);
                 return false;
+            }
+            Some(Hit::Focus(cmd)) => {
+                if cmd == "reset" {
+                    self.focus.reset();
+                } else {
+                    self.focus.toggle(crate::data::now(), self.cfg.opt("focus", "work").as_i64().unwrap_or(25) * 60);
+                }
+                self.focus.save();
             }
             Some(Hit::Note) => {
                 // the note is a plain file: the system's editor opens it (made on the first click)

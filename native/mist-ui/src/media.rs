@@ -65,7 +65,8 @@ fn art_local(url: &str) -> String {
         let f = format!("{dir}/{h:016x}");
         if !std::path::Path::new(&f).exists() {
             let _ = std::fs::create_dir_all(&dir);
-            let _ = std::process::Command::new("curl").args(["-sfL", "--max-time", "8", "-o", &f, url]).status();
+            // the URL comes from any MPRIS player: size and protocols bounded
+            let _ = std::process::Command::new("curl").args(["-sfL", "--max-time", "8", "--max-filesize", "20M", "--proto", "=http,https", "--proto-redir", "=http,https", "-o", &f, "--", url]).status();
         }
         return if std::path::Path::new(&f).exists() { f } else { String::new() };
     }

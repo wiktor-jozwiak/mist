@@ -11,11 +11,35 @@ pub struct Images {
     order: Vec<(String, u32)>,
 }
 
+// The bytes of a regular file of at most `max` bytes. Picture paths come from any D-Bus client (a notification's
+// icon / image-path): opening a FIFO blocked the UI thread for good and /dev/zero never ends. O_NONBLOCK makes
+// the open of a FIFO return at once; fstat on the open file (no race with a swapped path) refuses all but files.
+pub fn read_regular(path: &str, max: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(path).ok()?;
+    let m = f.metadata().ok()?;
+    if !m.is_file() || m.len() > max {
+        return None;
+    }
+    let mut v = Vec::with_capacity(m.len() as usize);
+    f.take(max).read_to_end(&mut v).ok()?;
+    Some(v)
+}
+
 pub fn decode_file(path: &str, max: u32) -> Option<Pixmap> {
     if path.ends_with(".svg") {
         return crate::apps::decode(path, max).and_then(|i| Pixmap::from_vec(i.rgba, tiny_skia::IntSize::from_wh(i.w, i.h)?));
     }
-    let im = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    let data = read_regular(path, 64 << 20)?;
+    let mut r = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format().ok()?;
+    // a small file can claim a huge picture (a PNG of zeros): at most 8192 px a side, 300 MB decoded
+    let mut lim = image::Limits::default();
+    lim.max_image_width = Some(8192);
+    lim.max_image_height = Some(8192);
+    lim.max_alloc = Some(300 << 20);
+    r.limits(lim);
+    let im = r.decode().ok()?;
     // sourceSize: decode at most `max` px on the long side
     let im = if im.width().max(im.height()) > max { im.thumbnail(max, max) } else { im };
     let rgba = im.to_rgba8();
