@@ -977,7 +977,7 @@ impl Wx {
             };
             let bw = text(a, t, PAD, PAD + HERO_Y, &big, &hs, FG, true, None);
             let g = (sm - 60).max(0);
-            let l2 = if day || nm < rm { format!("złota godzina od {}", format!("{}:{:02}", g / 60, g % 60)) } else { format!("dzień trwa {}", dur(sm - rm)) };
+            let l2 = if day || nm < rm { format!("złota godzina od {}:{:02}", g / 60, g % 60) } else { format!("dzień trwa {}", dur(sm - rm)) };
             head(a, t, PAD + bw + 10.0, &crate::i18n::tr(label).to_uppercase(), &l1, &l2);
             cell(a, t, 0, "Wschód", &hhmm(r));
             cell(a, t, 1, "Zachód", &hhmm(st_));
