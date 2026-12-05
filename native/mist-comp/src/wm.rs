@@ -44,6 +44,8 @@ pub struct WinData {
     pub shadow: RefCell<std::collections::HashMap<String, smithay::backend::renderer::gles::element::PixelShaderElement>>,
     /// last frame callback while fully covered (scene::send_frames: covered windows draw once a second)
     pub covered_frame: Cell<Option<std::time::Instant>>,
+    /// ping / pong bookkeeping, hung flag (hang.rs)
+    pub hang: crate::hang::HangData,
 }
 
 /// Which monitor (left to right) a workspace belongs to: three each.

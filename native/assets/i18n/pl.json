@@ -491,6 +491,8 @@
     "new_window": "Nowe okno",
     "close_window": "Zamknij okno",
     "close_all_windows": "Zamknij wszystkie okna",
+    "not_responding": "{} — nie odpowiada",
+    "quit_app": "Zakończ aplikację",
     "minimise": "Minimalizuj",
     "full_screen": "Pełny ekran",
     "keep_in_dock": "Przypnij do docka",

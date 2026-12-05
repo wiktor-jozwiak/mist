@@ -48,6 +48,7 @@ mod bgeffect;
 mod extws;
 mod rules;
 mod swallow;
+mod hang;
 mod snap;
 mod focus;
 mod xwayland;

@@ -491,6 +491,8 @@
     "new_window": "Nueva ventana",
     "close_window": "Cerrar ventana",
     "close_all_windows": "Cerrar todas las ventanas",
+    "not_responding": "{} — no responde",
+    "quit_app": "Salir",
     "minimise": "Minimizar",
     "full_screen": "Pantalla completa",
     "keep_in_dock": "Mantener en el Dock",

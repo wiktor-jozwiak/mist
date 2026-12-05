@@ -26,6 +26,12 @@ pub struct App {
     pub pinned: bool,
     pub wins: Vec<Client>,
 }
+impl App {
+    // a window of it does not answer the compositor's ping
+    pub fn hung(&self) -> bool {
+        self.wins.iter().any(|w| w.hung)
+    }
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Slot {
@@ -164,7 +170,10 @@ impl Dock {
             Slot::Start => "Start".into(),
             Slot::Trash => "Kosz".into(),
             Slot::Sep => String::new(),
-            Slot::App(k) => self.app(k).map(|a| if a.wins.len() == 1 && !a.pinned { a.wins[0].title.clone() } else { a.name.clone() }).unwrap_or_default(),
+            Slot::App(k) => self.app(k).map(|a| {
+                let n = if a.wins.len() == 1 && !a.pinned { a.wins[0].title.clone() } else { a.name.clone() };
+                if a.hung() { format!("{n} — nie odpowiada") } else { n }
+            }).unwrap_or_default(),
         }
     }
     pub fn icon_of(&self, s: &Slot) -> String {
@@ -287,7 +296,16 @@ impl Dock {
                 if let Some(a) = self.app(key) {
                     if !a.wins.is_empty() {
                         let focused = a.wins.iter().any(|w| w.focus == 0);
-                        c.rrect(x + SIZE / 2.0 - 2.0, iy + SIZE + PAD / 2.0 - 2.0, 4.0, 4.0, 2.0, Rgba(1.0, 1.0, 1.0, if focused { 0.9 } else { 0.6 }));
+                        let dot = if a.hung() { DANGER } else { Rgba(1.0, 1.0, 1.0, if focused { 0.9 } else { 0.6 }) };
+                        c.rrect(x + SIZE / 2.0 - 2.0, iy + SIZE + PAD / 2.0 - 2.0, 4.0, 4.0, 2.0, dot);
+                    }
+                    // not responding: a red "!" badge top left (the window count keeps the right corner)
+                    if a.hung() {
+                        let st = Style::ui(11.0, 700.0);
+                        let bx = x - 4.0;
+                        c.rrect(bx, iy - 4.0, 16.0, 16.0, 8.0, DANGER);
+                        let tw = t.width("!", &st);
+                        c.text(t, bx + (16.0 - tw) / 2.0, iy + 4.0, "!", &st, Rgba(1.0, 1.0, 1.0, 1.0));
                     }
                     if a.wins.len() > 1 {
                         let txt = a.wins.len().to_string();
@@ -416,6 +434,19 @@ mod tests {
 
     fn cl(addr: &str, class: &str) -> Client {
         Client { address: addr.into(), class: class.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn hung_label() {
+        let mut d = Dock::new();
+        let mut w = cl("0x1", "kitty");
+        w.title = "~".into();
+        d.apps = vec![App { key: "kitty".into(), name: "kitty".into(), icon: String::new(), exec: String::new(), pinned: true, wins: vec![w.clone()] }];
+        assert_eq!(d.label_of(&Slot::App("kitty".into())), "kitty");
+        w.hung = true;
+        d.apps[0].wins = vec![w];
+        assert!(d.apps[0].hung());
+        assert_eq!(d.label_of(&Slot::App("kitty".into())), "kitty — nie odpowiada");
     }
 
     #[test]

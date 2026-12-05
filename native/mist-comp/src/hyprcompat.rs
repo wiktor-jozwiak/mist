@@ -225,7 +225,7 @@ fn client_json(state: &MistComp, w: &Window, hidden_loc: Option<smithay::utils::
         "at": [geo.loc.x, geo.loc.y], "size": [geo.size.w, geo.size.h],
         "workspace": ws_json(d.ws.get()), "floating": true, "pseudo": false, "monitor": mon,
         "class": class, "title": t, "initialClass": class, "initialTitle": t,
-        "pid": pid, "xwayland": w.x11_surface().is_some(), "pinned": crate::wm::data(w).pinned.get(), "fullscreen": full, "fullscreenClient": full,
+        "pid": pid, "notResponding": d.hang.hung.get(), "xwayland": w.x11_surface().is_some(), "pinned": crate::wm::data(w).pinned.get(), "fullscreen": full, "fullscreenClient": full,
         "grouped": [], "tags": [], "swallowing": "0x0", "focusHistoryID": focus,
     })
 }

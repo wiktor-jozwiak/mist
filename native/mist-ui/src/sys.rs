@@ -26,6 +26,8 @@ pub struct Client {
     pub focus: i64, // focusHistoryID, 0 = the active window
     pub fullscreen: i64,
     pub rect: (i64, i64, i64, i64), // at + size, global layout px
+    pub pid: i32,                   // -1 when the compositor does not know it
+    pub hung: bool,                 // no pong to the compositor's ping (mist-comp hang.rs)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -164,6 +166,8 @@ fn hypr_state() -> Hypr {
                 ws_id: c["workspace"]["id"].as_i64().unwrap_or(0),
                 focus: c["focusHistoryID"].as_i64().unwrap_or(99),
                 fullscreen: c["fullscreen"].as_i64().unwrap_or(0),
+                pid: c["pid"].as_i64().unwrap_or(-1) as i32,
+                hung: c["notResponding"].as_bool().unwrap_or(false),
                 rect: {
                     let v = |k: &str, i: usize| c[k][i].as_i64().unwrap_or(0);
                     (v("at", 0), v("at", 1), v("size", 0), v("size", 1))
@@ -258,7 +262,7 @@ pub fn hyprland(tx: Sender<Msg>) {
                 }
                 continue;
             }
-            if matches!(ev, "activewindow" | "minimized" | "changefloatingmode" | "urgent" | "fullscreen" | "workspacev2" | "focusedmonv2" | "openwindow" | "closewindow" | "movewindowv2"
+            if matches!(ev, "activewindow" | "minimized" | "changefloatingmode" | "urgent" | "fullscreen" | "workspacev2" | "focusedmonv2" | "openwindow" | "closewindow" | "movewindowv2" | "mistnotresponding"
                 | "createworkspacev2" | "destroyworkspacev2" | "moveworkspacev2" | "monitoraddedv2" | "monitorremovedv2" | "activespecialv2")
             {
                 // coalesce bursts (a workspace switch sends several events)

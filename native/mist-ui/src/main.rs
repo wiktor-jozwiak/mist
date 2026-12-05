@@ -16,6 +16,7 @@ macro_rules! println {
 mod anim;
 mod app;
 mod apps;
+mod quit;
 mod bar;
 mod data;
 mod dock;

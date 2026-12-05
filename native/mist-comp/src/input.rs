@@ -43,7 +43,11 @@ impl MistComp {
                     self.keys_seen = true;
                     tracing::info!("keyboard input arrives");
                 }
+                let pressed = event.state() == KeyState::Pressed;
                 self.handle_key(event.key_code(), event.state(), Event::time_msec(&event));
+                if pressed {
+                    self.hang_ping();
+                }
             }
             InputEvent::PointerMotion { event, .. } => {
                 let pointer = self.seat.get_pointer().unwrap();
@@ -105,7 +109,11 @@ impl MistComp {
                 self.pointer_to(pos, event.time_msec());
             }
             InputEvent::PointerButton { event, .. } => {
+                let pressed = event.state() == ButtonState::Pressed;
                 self.handle_button(event.button_code(), event.state(), event.time_msec());
+                if pressed {
+                    self.hang_ping();
+                }
             }
             InputEvent::PointerAxis { event, .. } => {
                 let source = event.source();

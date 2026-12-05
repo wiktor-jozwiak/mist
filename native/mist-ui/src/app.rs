@@ -81,6 +81,8 @@ enum DockAct {
     NewWindow,
     TogglePin,
     Close,
+    Quit,
+    ForceQuit,
 }
 enum Owner {
     Tray(String, Vec<MenuEntry>),
@@ -1829,6 +1831,11 @@ impl App {
                 Some(i) => { self.dock_click(i, BTN_LEFT); "ok".into() }
                 None => format!("no dock slot {}", a(0)),
             },
+            // tests: the dock menu's Zakończ aplikację / Wymuś zamknięcie for app <key>
+            ("dock", "quit") | ("dock", "forcequit") => match self.dock.app(&a(0)).cloned() {
+                Some(app) => format!("{}", self.quit_app(&app, r.func == "forcequit")),
+                None => format!("no dock app {}", a(0)),
+            },
             ("island", "timer") => { self.island.timer_start(a(0).parse().unwrap_or(0.0), &a(1)); String::new() }
             ("island", "rec") => { self.island.recording(a(0) == "1", &a(1)); String::new() }
             ("island", "color") => { self.island.picked(&a(0)); String::new() }
@@ -2346,8 +2353,16 @@ impl App {
     }
 
     fn open_dock_menu(&mut self, i: usize, app: &dock::App) {
-        let mut rows = vec![Row::Header(app.name.clone())];
+        let mut rows = vec![Row::Header(if app.hung() { format!("{} — nie odpowiada", app.name) } else { app.name.clone() })];
         let mut acts = vec![None];
+        let killable = app.wins.iter().any(|w| w.pid > 1);
+        // hung: the way out comes first
+        if app.hung() && killable {
+            rows.push(Row::Item { icon: "alert".into(), label: "Wymuś zamknięcie".into(), enabled: true, danger: true, check: false, sub: false });
+            acts.push(Some(DockAct::ForceQuit));
+            rows.push(Row::Sep);
+            acts.push(None);
+        }
         for w in &app.wins {
             rows.push(Row::item("desktop", &w.title));
             acts.push(Some(DockAct::Focus(w.address.clone())));
@@ -2365,6 +2380,16 @@ impl App {
         if !app.wins.is_empty() {
             rows.push(Row::Item { icon: "x".into(), label: if app.wins.len() > 1 { "Zamknij wszystkie okna".into() } else { "Zamknij okno".into() }, enabled: true, danger: true, check: false, sub: false });
             acts.push(Some(DockAct::Close));
+            if killable {
+                rows.push(Row::Sep);
+                acts.push(None);
+                rows.push(Row::item("power", "Zakończ aplikację"));
+                acts.push(Some(DockAct::Quit));
+                if !app.hung() {
+                    rows.push(Row::Item { icon: "alert".into(), label: "Wymuś zamknięcie".into(), enabled: true, danger: true, check: false, sub: false });
+                    acts.push(Some(DockAct::ForceQuit));
+                }
+            }
         }
         let Some(d) = self.dock_surf.as_ref() else { return };
         let (pw, ph) = popup::size(&mut self.text, Look::Sheet, &rows);
@@ -2731,7 +2756,24 @@ impl App {
                     hypr(&format!("hl.dispatch(hl.dsp.focus({{ window = \"address:{}\" }})); hl.dispatch(hl.dsp.window.close())", w.address));
                 }
             }
+            DockAct::Quit | DockAct::ForceQuit => {
+                self.quit_app(&app, matches!(a, DockAct::ForceQuit));
+            }
         }
+    }
+    // returns how many processes were signalled at once (force) or queued for the grace check (quit)
+    fn quit_app(&mut self, app: &dock::App, force: bool) -> usize {
+        let ts = crate::quit::targets(app.wins.iter().map(|w| w.pid));
+        let n = ts.len();
+        if force {
+            crate::quit::force(&ts);
+        } else {
+            for w in &app.wins {
+                hypr(&format!("hl.dispatch(hl.dsp.focus({{ window = \"address:{}\" }})); hl.dispatch(hl.dsp.window.close())", w.address));
+            }
+            crate::quit::after_close(ts);
+        }
+        n
     }
 }
 

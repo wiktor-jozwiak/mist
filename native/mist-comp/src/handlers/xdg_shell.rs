@@ -41,6 +41,10 @@ impl XdgShellHandler for MistComp {
         self.pending.push(Window::new_wayland_window(surface));
     }
 
+    fn client_pong(&mut self, client: smithay::wayland::shell::xdg::ShellClient) {
+        self.hang_pong(&client);
+    }
+
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         self.pending.retain(|w| w.toplevel() != Some(&surface));
         let gone = self

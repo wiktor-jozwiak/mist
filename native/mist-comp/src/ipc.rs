@@ -163,6 +163,10 @@ fn handle(state: &mut MistComp, mut stream: UnixStream) {
                 _ => None,
             };
             state.dirty = true;
+            // like real input (input.rs): a press pings the focused window (hang.rs)
+            if r.is_some() && args.last() == Some(&"press") {
+                state.hang_ping();
+            }
             if r.is_some() { "ok\n".into() } else { "usage: key CODE press|release | motion X Y | button left|right press|release\n".into() }
         }
         // open menus: their window and where their surface is on the desktop
