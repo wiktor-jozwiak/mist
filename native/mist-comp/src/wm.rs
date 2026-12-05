@@ -441,7 +441,15 @@ impl MistComp {
     /// workspace (onto `ws` when that one is shown, like a Windows taskbar click; else switches to it).
     pub fn restore(&mut self, w: &Window, ws: Option<u32>) {
         let cur = data(w).ws.get();
-        let output = self.active_output();
+        let mut output = self.active_output();
+        // a workspace asked for (Win+D bringing windows back): the monitor showing it, else its home one,
+        // not the one under the pointer
+        if let Some(t) = ws.filter(|_| cur == MINIMIZED) {
+            let showing = self.space.outputs().find(|o| self.ws_active.get(&o.name()) == Some(&t)).cloned();
+            if let Some(o) = showing.or_else(|| self.ws_home(t)) {
+                output = Some(o);
+            }
+        }
         if cur == MINIMIZED {
             let Some(o) = output else { return };
             let target = ws.unwrap_or_else(|| self.active_ws(&o));
