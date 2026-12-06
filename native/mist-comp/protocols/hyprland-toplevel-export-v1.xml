@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- hyprland-protocols' hyprland-toplevel-export-v1 (BSD-3-Clause), reduced to what mist-ui uses (without the last manager request, capture_toplevel_with_wlr_toplevel_handle); request and
+<!-- hyprland-protocols' hyprland-toplevel-export-v1 (BSD-3-Clause); request and
      event order matches /usr/include/hyprland/protocols/hyprland-toplevel-export-v1.hpp (opcodes) -->
 <protocol name="hyprland_toplevel_export_v1">
   <interface name="hyprland_toplevel_export_manager_v1" version="2">
@@ -9,6 +9,12 @@
       <arg name="handle" type="uint" summary="the window address, lower 32 bits"/>
     </request>
     <request name="destroy" type="destructor"/>
+    <!-- xdph shares a window by its wlr-foreign-toplevel handle -->
+    <request name="capture_toplevel_with_wlr_toplevel_handle" since="2">
+      <arg name="frame" type="new_id" interface="hyprland_toplevel_export_frame_v1"/>
+      <arg name="overlay_cursor" type="int"/>
+      <arg name="handle" type="object" interface="zwlr_foreign_toplevel_handle_v1"/>
+    </request>
   </interface>
   <interface name="hyprland_toplevel_export_frame_v1" version="2">
     <enum name="error">

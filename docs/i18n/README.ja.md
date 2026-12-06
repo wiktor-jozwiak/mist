@@ -11,6 +11,7 @@
 [![Stars](https://img.shields.io/github/stars/wiktor-jozwiak/mist?style=flat-square&color=e2a03f)](https://github.com/wiktor-jozwiak/mist/stargazers)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-8d8590?style=flat-square)](../../LICENSE)
 [![Discord](https://img.shields.io/badge/discord-chat-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/4rRabwQTPE)
+[![Discord](https://img.shields.io/badge/discord-support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/KcJAmm2mjm)
 
 [English](../../README.md) · [Polski](README.pl.md) · [Deutsch](README.de.md) ·
 [Español](README.es.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
@@ -306,6 +307,10 @@ cd native && cargo build --release && cargo test --release
 | `shaders/` | 壁紙と空のシェーダー |
 | `bench/` | ベンチマークのツールと結果 |
 | タグ `legacy-qml` | 最初の Quickshell 版 |
+
+## コミュニティ
+
+質問、バグ報告、アイデア、デスクトップのスクリーンショットは、[Mist の Discord サポートサーバー](https://discord.gg/KcJAmm2mjm)へどうぞ。
 
 ## スター履歴
 

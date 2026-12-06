@@ -1701,6 +1701,12 @@ impl App {
                 }
                 IH::Chip => self.island.next_player(),
                 IH::Seek => {}
+                IH::Music => {
+                    // a click on the art / EQ opens the player at once (no hover delay)
+                    if p.is_some() {
+                        self.island.open_player();
+                    }
+                }
                 IH::CallAnswer => self.phone.answer(),
                 IH::CallHangup => self.phone.hangup(),
                 IH::CallMute => self.phone.tel("mute", None),

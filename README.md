@@ -11,6 +11,7 @@
 [![Stars](https://img.shields.io/github/stars/wiktor-jozwiak/mist?style=flat-square&color=e2a03f)](https://github.com/wiktor-jozwiak/mist/stargazers)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-8d8590?style=flat-square)](LICENSE)
 [![Discord](https://img.shields.io/badge/discord-chat-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/4rRabwQTPE)
+[![Discord](https://img.shields.io/badge/discord-support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/KcJAmm2mjm)
 
 [English](README.md) · [Polski](docs/i18n/README.pl.md) · [Deutsch](docs/i18n/README.de.md) ·
 [Español](docs/i18n/README.es.md) · [简体中文](docs/i18n/README.zh-CN.md) · [日本語](docs/i18n/README.ja.md)
@@ -305,6 +306,10 @@ The pictures on this page come from the same offscreen renders, with demo data: 
 | `shaders/` | wallpaper and sky shaders |
 | `bench/` | the benchmark harness and its results |
 | tag `legacy-qml` | the original Quickshell version |
+
+## Community
+
+Questions, bug reports, ideas or screenshots of your setup: join the [Mist Discord support server](https://discord.gg/KcJAmm2mjm).
 
 ## Star history
 

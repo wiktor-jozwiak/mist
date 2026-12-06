@@ -209,7 +209,14 @@
     "caps_lock_on": "Caps Lock włączony",
     "caps_lock_off": "Caps Lock wyłączony",
     "num_lock_on": "Num Lock włączony",
-    "num_lock_off": "Num Lock wyłączony"
+    "num_lock_off": "Num Lock wyłączony",
+    "restart_to_uefi": "Uruchom ponownie do UEFI",
+    "terminal_tty": "Terminal (Ctrl+Alt+F2)",
+    "press_ctrl_alt_f2": "Naciśnij Ctrl+Alt+F2, aby przejść do terminala",
+    "press_enter_to_log_in": "Naciśnij Enter, aby się zalogować",
+    "account_locked_val": "Konto zablokowane po błędnych hasłach, spróbuj za {} min",
+    "account_locked": "Konto zablokowane po błędnych hasłach, spróbuj za kilka minut",
+    "action_failed": "Nie udało się"
   },
   "start_menu": {
     "search_apps_files_and": "Szukaj aplikacji, plików i poleceń…",
@@ -1760,7 +1767,17 @@
     "theme_sub": "Barwa szkła, okien i akcentu",
     "theme_note": "Własny motyw: plik JSON w ~/.config/mist/themes (accent, tone, window_top, window_bottom).",
     "move_silently_to_the_next": "Przenieś po cichu na pulpit: następny",
-    "move_silently_to_the_previous": "Przenieś po cichu na pulpit: poprzedni"
+    "move_silently_to_the_previous": "Przenieś po cichu na pulpit: poprzedni",
+    "checking_latest_release": "Sprawdzam najnowsze wydanie…",
+    "mist_available_val": "Dostępny Mist {}",
+    "you_have_version_val": "Masz wersję {}",
+    "see_whats_new_update": "zobacz, co nowego, i zaktualizuj",
+    "view_release": "Zobacz wydanie",
+    "latest_release_not_checked": "Nie sprawdzono najnowszego wydania",
+    "no_connection_github": "Brak połączenia z GitHub",
+    "mist_up_to_date": "Masz najnowszą wersję",
+    "mist_up_to_date_offline": "Masz najnowszą wersję (sprawdzone wcześniej, teraz brak połączenia)",
+    "new_mist_val": "Nowy Mist {}"
   },
   "multitasking": {
     "workspaces_vertical": "Pulpity pionowo",

@@ -11,6 +11,7 @@
 [![Stars](https://img.shields.io/github/stars/wiktor-jozwiak/mist?style=flat-square&color=e2a03f)](https://github.com/wiktor-jozwiak/mist/stargazers)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-8d8590?style=flat-square)](../../LICENSE)
 [![Discord](https://img.shields.io/badge/discord-chat-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/4rRabwQTPE)
+[![Discord](https://img.shields.io/badge/discord-support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/KcJAmm2mjm)
 
 [English](../../README.md) · [Polski](README.pl.md) · [Deutsch](README.de.md) ·
 [Español](README.es.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
@@ -310,6 +311,10 @@ Obrazy na tej stronie pochodzą z tych samych renderów poza ekranem, na danych 
 | `shaders/` | shadery tapet i nieba |
 | `bench/` | narzędzia do pomiarów i ich wyniki |
 | tag `legacy-qml` | pierwotna wersja na Quickshell |
+
+## Społeczność
+
+Pytania, błędy, pomysły albo zrzuty twojego pulpitu: dołącz do [serwera wsparcia Mist na Discordzie](https://discord.gg/KcJAmm2mjm).
 
 ## Historia gwiazdek
 

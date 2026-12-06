@@ -209,7 +209,14 @@
     "caps_lock_on": "Verr. Maj activé",
     "caps_lock_off": "Verr. Maj désactivé",
     "num_lock_on": "Verr. Num activé",
-    "num_lock_off": "Verr. Num désactivé"
+    "num_lock_off": "Verr. Num désactivé",
+    "restart_to_uefi": "Redémarrer dans l’UEFI",
+    "terminal_tty": "Terminal (Ctrl+Alt+F2)",
+    "press_ctrl_alt_f2": "Appuyez sur Ctrl+Alt+F2 pour passer au terminal",
+    "press_enter_to_log_in": "Appuyez sur Entrée pour vous connecter",
+    "account_locked_val": "Compte verrouillé après des mots de passe erronés, réessayez dans {} min",
+    "account_locked": "Compte verrouillé après des mots de passe erronés, réessayez dans quelques minutes",
+    "action_failed": "Échec"
   },
   "start_menu": {
     "search_apps_files_and": "Rechercher des apps, fichiers et commandes…",
@@ -1760,7 +1767,17 @@
     "theme_sub": "Teinte du verre, des fenêtres et de l'accent",
     "theme_note": "Thème personnel : un fichier JSON dans ~/.config/mist/themes (accent, tone, window_top, window_bottom).",
     "move_silently_to_the_next": "Déplacer discrètement vers le bureau suivant",
-    "move_silently_to_the_previous": "Déplacer discrètement vers le bureau précédent"
+    "move_silently_to_the_previous": "Déplacer discrètement vers le bureau précédent",
+    "checking_latest_release": "Recherche de la dernière version…",
+    "mist_available_val": "Mist {} est disponible",
+    "you_have_version_val": "Vous avez la version {}",
+    "see_whats_new_update": "découvrez les nouveautés et mettez à jour",
+    "view_release": "Voir la version",
+    "latest_release_not_checked": "Dernière version non vérifiée",
+    "no_connection_github": "Pas de connexion à GitHub",
+    "mist_up_to_date": "Vous avez la dernière version",
+    "mist_up_to_date_offline": "Vous avez la dernière version (vérifié plus tôt, hors ligne maintenant)",
+    "new_mist_val": "Nouveau Mist {}"
   },
   "multitasking": {
     "workspaces_vertical": "Bureaux à la verticale",

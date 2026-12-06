@@ -209,7 +209,14 @@
     "caps_lock_on": "Bloq Mayús activado",
     "caps_lock_off": "Bloq Mayús desactivado",
     "num_lock_on": "Bloq Num activado",
-    "num_lock_off": "Bloq Num desactivado"
+    "num_lock_off": "Bloq Num desactivado",
+    "restart_to_uefi": "Reiniciar en UEFI",
+    "terminal_tty": "Terminal (Ctrl+Alt+F2)",
+    "press_ctrl_alt_f2": "Pulsa Ctrl+Alt+F2 para ir a una terminal",
+    "press_enter_to_log_in": "Pulsa Intro para iniciar sesión",
+    "account_locked_val": "Cuenta bloqueada tras contraseñas incorrectas, inténtalo en {} min",
+    "account_locked": "Cuenta bloqueada tras contraseñas incorrectas, inténtalo en unos minutos",
+    "action_failed": "Ha fallado"
   },
   "start_menu": {
     "search_apps_files_and": "Buscar apps, archivos y comandos…",
@@ -1760,7 +1767,17 @@
     "theme_sub": "Tono del cristal, las ventanas y el acento",
     "theme_note": "Tema propio: un archivo JSON en ~/.config/mist/themes (accent, tone, window_top, window_bottom).",
     "move_silently_to_the_next": "Mover en silencio al escritorio siguiente",
-    "move_silently_to_the_previous": "Mover en silencio al escritorio anterior"
+    "move_silently_to_the_previous": "Mover en silencio al escritorio anterior",
+    "checking_latest_release": "Buscando la última versión…",
+    "mist_available_val": "Mist {} está disponible",
+    "you_have_version_val": "Tienes la versión {}",
+    "see_whats_new_update": "mira las novedades y actualiza",
+    "view_release": "Ver versión",
+    "latest_release_not_checked": "No se ha comprobado la última versión",
+    "no_connection_github": "Sin conexión con GitHub",
+    "mist_up_to_date": "Tienes la última versión",
+    "mist_up_to_date_offline": "Tienes la última versión (comprobado antes, ahora sin conexión)",
+    "new_mist_val": "Nuevo Mist {}"
   },
   "multitasking": {
     "workspaces_vertical": "Escritorios en vertical",

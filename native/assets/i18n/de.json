@@ -209,7 +209,14 @@
     "caps_lock_on": "Feststelltaste ein",
     "caps_lock_off": "Feststelltaste aus",
     "num_lock_on": "Num Lock ein",
-    "num_lock_off": "Num Lock aus"
+    "num_lock_off": "Num Lock aus",
+    "restart_to_uefi": "Neustart ins UEFI",
+    "terminal_tty": "Terminal (Strg+Alt+F2)",
+    "press_ctrl_alt_f2": "Drücke Strg+Alt+F2 für ein Terminal",
+    "press_enter_to_log_in": "Drücke Enter zum Anmelden",
+    "account_locked_val": "Konto nach falschen Passwörtern gesperrt, versuche es in {} Min. erneut",
+    "account_locked": "Konto nach falschen Passwörtern gesperrt, versuche es in ein paar Minuten erneut",
+    "action_failed": "Fehlgeschlagen"
   },
   "start_menu": {
     "search_apps_files_and": "Apps, Dateien und Befehle suchen…",
@@ -1760,7 +1767,17 @@
     "theme_sub": "Farbe von Glas, Fenstern und Akzent",
     "theme_note": "Eigenes Design: eine JSON-Datei in ~/.config/mist/themes (accent, tone, window_top, window_bottom).",
     "move_silently_to_the_next": "Still auf den nächsten Desktop verschieben",
-    "move_silently_to_the_previous": "Still auf den vorherigen Desktop verschieben"
+    "move_silently_to_the_previous": "Still auf den vorherigen Desktop verschieben",
+    "checking_latest_release": "Suche nach der neuesten Version…",
+    "mist_available_val": "Mist {} ist verfügbar",
+    "you_have_version_val": "Du hast Version {}",
+    "see_whats_new_update": "sieh dir die Neuerungen an und aktualisiere",
+    "view_release": "Version ansehen",
+    "latest_release_not_checked": "Neueste Version nicht geprüft",
+    "no_connection_github": "Keine Verbindung zu GitHub",
+    "mist_up_to_date": "Du hast die neueste Version",
+    "mist_up_to_date_offline": "Du hast die neueste Version (früher geprüft, jetzt offline)",
+    "new_mist_val": "Neues Mist {}"
   },
   "multitasking": {
     "workspaces_vertical": "Arbeitsflächen vertikal",

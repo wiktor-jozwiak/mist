@@ -214,7 +214,9 @@ impl Dock {
         }
         let key: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._@-".contains(c) { c } else { '_' }).collect();
         let path = format!("{}/.cache/mist/tiles/{}.png", std::env::var("HOME").unwrap_or_default(), key);
-        let img = tiny_skia::Pixmap::load_png(&path).ok().map(|p| scale_to(&p, 92)).or_else(|| {
+        let from_file = tiny_skia::Pixmap::load_png(&path).ok().map(|p| scale_to(&p, 92));
+        let cached = from_file.is_some();
+        let img = from_file.or_else(|| {
             // no tile yet: ask mistd once, show the theme icon meanwhile (IconImage, margins 2)
             if !name.starts_with('@') && self.asked.insert(name.to_string()) {
                 let bin = crate::paths::mistd();
@@ -233,8 +235,9 @@ impl Dock {
             let rest_shadow = scaled(&shadow, k, tiny_skia::FilterQuality::Bilinear);
             Rc::new(Tile { img, shadow, rest, rest_shadow })
         });
-        // a missing tile is looked up again next time (mistd may have made it)
-        if t.as_ref().map(|_| true).unwrap_or(false) && std::path::Path::new(&path).exists() || name.starts_with('@') {
+        // only a tile read from the file is kept: the theme-icon stand-in is looked up again next time, even when
+        // mistd wrote the file while it was being drawn (that race kept the small stand-in for the whole session)
+        if t.is_some() && cached || name.starts_with('@') {
             self.tiles.insert(name.to_string(), t.clone());
         }
         t

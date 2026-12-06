@@ -14,6 +14,8 @@ pub enum Req {
     Net,
     Info,
     Updates,
+    // the latest Mist release on GitHub (true: skip the 12 h cache)
+    MistVer(bool),
     Mime,
     Time,
     Tzs,
@@ -39,6 +41,7 @@ pub enum Res {
     Net(Net, Vec<Wifi>),
     Info(Vec<(String, String)>),
     Updates(Result<Vec<String>, String>, String),
+    MistVer(MistVer),
     Mime(Vec<(String, Vec<String>)>),
     Time(String, bool),
     Tzs(Vec<String>),
@@ -51,6 +54,66 @@ pub enum Res {
     Geo(String, Vec<Value>),
     // the recorded combination ("cancel" / "timeout" / "" when there is no mist-comp) for that GrabKey
     KeyGrab(Option<(String, String)>, String, String),
+}
+
+// Mist itself against its latest GitHub release (asked only while Settings is open, cached 12 h)
+#[derive(Clone, Default, Debug)]
+pub struct MistVer {
+    // this build (mist-ui's Cargo version)
+    pub cur: String,
+    // the newest release tag without "v", "" when unknown
+    pub latest: String,
+    // its release page
+    pub url: String,
+    // why the check failed ("" when it did not)
+    pub err: String,
+}
+impl MistVer {
+    pub fn outdated(&self) -> bool {
+        !self.latest.is_empty() && ver_tuple(&self.latest) > ver_tuple(&self.cur)
+    }
+}
+
+// "v0.10.2-rc1" -> [0, 10, 2]: numeric, so 0.10 sorts after 0.9
+pub fn ver_tuple(v: &str) -> Vec<u64> {
+    v.trim().trim_start_matches(['v', 'V']).split(['-', '+']).next().unwrap_or("").split('.').map(|x| x.parse().unwrap_or(0)).collect()
+}
+
+pub const MIST_REPO: &str = "wiktor-jozwiak/mist";
+
+pub fn mist_release(force: bool) -> MistVer {
+    let cur = env!("CARGO_PKG_VERSION").to_string();
+    // test hook: MIST_LATEST=0.9.0 pretends that is the newest release (no network)
+    if let Ok(l) = std::env::var("MIST_LATEST") {
+        let latest = l.trim_start_matches('v').to_string();
+        return MistVer { url: format!("https://github.com/{MIST_REPO}/releases/tag/v{latest}"), cur, latest, err: String::new() };
+    }
+    let cache = format!("{}/.cache/mist/release.json", home());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let old: Value = std::fs::read_to_string(&cache).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let from = |v: &Value, err: String| MistVer {
+        cur: cur.clone(),
+        latest: v["tag"].as_str().unwrap_or("").trim_start_matches('v').to_string(),
+        url: v["url"].as_str().unwrap_or("").to_string(),
+        err,
+    };
+    if !force && now.saturating_sub(old["checked"].as_u64().unwrap_or(0)) < 12 * 3600 && old["tag"].is_string() {
+        return from(&old, String::new());
+    }
+    let o = Command::new("curl")
+        .args(["-sfL", "--max-time", "8", "--proto", "=https", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: mist-settings"])
+        .arg(format!("https://api.github.com/repos/{MIST_REPO}/releases/latest"))
+        .output();
+    let got: Option<Value> = o.ok().filter(|o| o.status.success()).and_then(|o| serde_json::from_slice(&o.stdout).ok());
+    match got.as_ref().and_then(|v| Some((v["tag_name"].as_str()?.to_string(), v["html_url"].as_str().unwrap_or("").to_string()))) {
+        Some((tag, url)) => {
+            let v = json!({ "checked": now, "tag": tag, "url": url });
+            write_atomic(&cache, &v.to_string());
+            from(&v, String::new())
+        }
+        // offline: the last known answer, else only the error
+        None => from(&old, "Brak połączenia z GitHub".into()),
+    }
 }
 
 #[derive(Clone, Default, Debug)]
@@ -116,6 +179,13 @@ fn worker(rx: Receiver<Req>, out: Out) {
                 Req::Net => "net",
                 Req::Info => "info",
                 Req::Updates => "updates",
+                Req::MistVer(force) => {
+                    if force {
+                        "mistver!"
+                    } else {
+                        "mistver"
+                    }
+                }
                 Req::Mime => "mime",
                 Req::Time => "time",
                 Req::Tzs => "tzs",
@@ -227,6 +297,8 @@ fn worker(rx: Receiver<Req>, out: Out) {
                     };
                     send(Res::Updates(r, last_upgrade()))
                 }
+                "mistver" => send(Res::MistVer(mist_release(false))),
+                "mistver!" => send(Res::MistVer(mist_release(true))),
                 "mime" => send(Res::Mime(mime_state())),
                 "time" => {
                     let s = sh("timedatectl show -p Timezone -p NTP");
@@ -357,7 +429,7 @@ fn info() -> Vec<(String, String)> {
         ("Karta graficzna".into(), gpu),
         ("Pamięć RAM".into(), format!("{:.1} GB", mem_kb as f64 / 1048576.0)),
         ("Kompozytor".into(), comp),
-        ("Wersja Mist".into(), if mist.is_empty() { env!("CARGO_PKG_VERSION").to_string() } else { mist }),
+        ("Wersja Mist".into(), if mist.is_empty() { env!("CARGO_PKG_VERSION").to_string() } else { format!("{} · {mist}", env!("CARGO_PKG_VERSION")) }),
     ]
 }
 
@@ -554,6 +626,18 @@ fn bind_edit(user: &str, target: Option<&(String, String)>, keys: Option<&str>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mist_versions() {
+        assert!(ver_tuple("v0.10.0") > ver_tuple("0.9.3"));
+        assert!(ver_tuple("0.4.1") > ver_tuple("0.4.0"));
+        assert_eq!(ver_tuple("v0.5.0-rc1"), vec![0, 5, 0]);
+        let v = |l: &str| MistVer { cur: "0.4.0".into(), latest: l.into(), ..Default::default() };
+        assert!(v("0.5.0").outdated());
+        assert!(!v("0.4.0").outdated());
+        assert!(!v("0.3.9").outdated());
+        assert!(!v("").outdated()); // unknown: no banner
+    }
 
     #[test]
     fn shortcut_edits() {

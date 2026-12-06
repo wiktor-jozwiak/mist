@@ -68,6 +68,8 @@ pub struct Data {
     pub updates: Option<Result<Vec<String>, String>>,
     pub checking: bool,
     pub last_upgrade: String,
+    // Mist against its latest release (None until the worker answers)
+    pub mistver: Option<backend::MistVer>,
     pub mime: Vec<(String, Vec<String>)>,
     pub tz: String,
     pub ntp: bool,
@@ -262,6 +264,9 @@ impl Settings {
         match p {
             Home => {
                 reqs.extend([Req::Net, Req::Bt, Req::Snd, Req::Info]);
+                if self.d.mistver.is_none() {
+                    reqs.push(Req::MistVer(false));
+                }
                 if self.d.updates.is_none() && !self.d.checking {
                     self.d.checking = true;
                     reqs.push(Req::Updates);
@@ -271,14 +276,24 @@ impl Settings {
             Sound => reqs.push(Req::Snd),
             Devices | Bluetooth => reqs.push(Req::Bt),
             Network => reqs.push(Req::Net),
-            About => reqs.push(Req::Info),
+            About => {
+                reqs.push(Req::Info);
+                if self.d.mistver.is_none() {
+                    reqs.push(Req::MistVer(false));
+                }
+            }
             Defaults => reqs.push(Req::Mime),
             Time => reqs.extend([Req::Time, Req::Tzs]),
             Power => reqs.push(Req::Profile),
             Storage => self.d.drives = crate::files::fs::drives(),
-            Updates if self.d.updates.is_none() && !self.d.checking => {
-                self.d.checking = true;
-                reqs.push(Req::Updates)
+            Updates => {
+                if self.d.mistver.is_none() {
+                    reqs.push(Req::MistVer(false));
+                }
+                if self.d.updates.is_none() && !self.d.checking {
+                    self.d.checking = true;
+                    reqs.push(Req::Updates)
+                }
             }
             _ => {}
         }
@@ -614,6 +629,7 @@ impl Settings {
             Act::CheckUpdates => {
                 self.d.checking = true;
                 self.send(Req::Updates);
+                self.send(Req::MistVer(true));
             }
             Act::Open(p) => appwin::spawn(&[&backend::bin(), "files", &p]),
             Act::EditComp => {
@@ -897,6 +913,7 @@ impl Settings {
                 d.last_upgrade = last;
                 d.checking = false;
             }
+            Res::MistVer(v) => d.mistver = Some(v),
             Res::Mime(m) => d.mime = m,
             Res::Time(tz, ntp) => {
                 d.tz = tz;
@@ -1071,12 +1088,12 @@ fn render_png(args: &[String]) -> i32 {
     let (tx, rx) = std::sync::mpsc::channel::<Box<dyn Any + Send>>();
     let tx = std::sync::Mutex::new(tx);
     let req = backend::start(std::sync::Arc::new(move |m| tx.lock().map(|t| t.send(m).is_ok()).unwrap_or(false)));
-    for r in [Req::Snd, Req::Bt, Req::Net, Req::Info, Req::Mime, Req::Time, Req::Profile, Req::Mons] {
+    for r in [Req::Snd, Req::Bt, Req::Net, Req::Info, Req::Mime, Req::Time, Req::Profile, Req::Mons, Req::MistVer(false)] {
         let _ = req.send(r);
     }
     let t0 = Instant::now();
     let mut got = 0;
-    while got < 8 && t0.elapsed() < Duration::from_secs(8) {
+    while got < 9 && t0.elapsed() < Duration::from_secs(8) {
         if let Ok(m) = rx.recv_timeout(Duration::from_millis(200)) {
             if let Ok(r) = m.downcast::<Res>() {
                 apply_plain(&mut s, *r);
@@ -1113,6 +1130,7 @@ fn apply_plain(s: &mut Settings, r: Res) {
             d.wifi = w;
         }
         Res::Info(i) => d.info = i,
+        Res::MistVer(v) => d.mistver = Some(v),
         Res::Mime(m) => d.mime = m,
         Res::Time(tz, ntp) => {
             d.tz = tz;

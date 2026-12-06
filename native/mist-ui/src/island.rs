@@ -1,7 +1,7 @@
 // Dynamic Island (Island.qml 1:1): a pure black shape at the top centre that springs between views.
 //   idle    [art | date · time | live activities: minutnik, submap, Caps Lock, camera / mic / sharing dots, EQ]
-//   glance  hover when nothing plays: weather, the next events, minutnik
-//   player  hover when something plays: art, title, controls, seekable progress (volume while it changes)
+//   glance  hover over the date / time (or anywhere when nothing plays): weather, the next events, minutnik
+//   player  hover over the art / EQ, or a track toast: art, title, controls, seekable progress (volume while it changes)
 //   osd     volume of the output / the microphone
 //   call    ringing (answer / reject) or a call in progress (mute, audio here / on the phone, keypad, hang up)
 //   notif   a notification (progress, "+N" waiting, hover = full text; phone notes: reply, actions, dismiss)
@@ -177,6 +177,7 @@ pub enum Hit {
     CopyLink(String),
     OpenLink(String),
     DesktopAction(u32, String),
+    Music, // the idle pill's art / EQ: hover opens the player, not the glance
 }
 
 pub struct Island {
@@ -187,7 +188,7 @@ pub struct Island {
     start: Instant,
     pub armed: bool,
     pub expanded: bool,
-    glance_demo: bool,
+    want_player: bool,
     pub hover: bool,
     open_at: Option<Instant>,
     close_at: Option<Instant>,
@@ -279,7 +280,7 @@ impl Island {
     pub fn new() -> Island {
         let now = Instant::now();
         Island {
-            ev: None, queue: Vec::new(), last: HashMap::new(), ev_until: None, start: now, armed: false, expanded: false, glance_demo: false, hover: false,
+            ev: None, queue: Vec::new(), last: HashMap::new(), ev_until: None, start: now, armed: false, expanded: false, want_player: false, hover: false,
             open_at: None, close_at: None, replying: false, reply: String::new(), players: Vec::new(), pick: None, self_until: None, last_track: String::new(),
             last_playing: false, track_at: None, state_at: None, audio: Audio::default(), audio_seen: false, dev_armed_at: Some(now), vol_recent_until: None,
             layout: String::new(), sharing: false, rec: None, cast_on: false, share_since: now, share_at: None, submap: String::new(), shot_at: None, fullscreen: false,
@@ -442,7 +443,7 @@ impl Island {
     pub fn mode(&self, ringing: bool, call: bool) -> &'static str {
         if ringing {
             "call"
-        } else if self.expanded && self.player().is_some() && !self.glance_demo {
+        } else if self.expanded && self.player().is_some() && self.want_player {
             "player"
         } else if let Some(e) = &self.ev {
             e.view
@@ -503,7 +504,10 @@ impl Island {
         if self.open_at.map(|t| now >= t).unwrap_or(false) {
             self.open_at = None;
             if self.hover && (mode == "idle" || mode == "track") {
-                if self.player().is_some() {
+                // what the pointer rests on decides: the art / EQ (or a track toast) opens the player, the date and
+                // the clock open the glance
+                self.want_player = self.player().is_some() && (mode == "track" || self.hover_hit == Some(Hit::Music));
+                if self.want_player {
                     self.set_ev(None);
                 }
                 self.expanded = true;
@@ -1192,6 +1196,13 @@ impl Island {
         self.push(info("timer", 2, 1500, "stop", T3, "Minutnik zatrzymany", &l));
     }
 
+    pub fn open_player(&mut self) {
+        self.open_at = None;
+        self.close_at = None;
+        self.want_player = true;
+        self.set_ev(None);
+        self.expanded = true;
+    }
     // hover over the shape
     pub fn set_hover(&mut self, h: bool, mode: &str) {
         if h == self.hover {
@@ -1256,8 +1267,8 @@ impl Island {
             "cfg" => info("cfg", 1, 1800, "refresh", GREEN, "Konfiguracja przeładowana", comp_name()),
             "cfg-err" => info("cfg", 3, 5000, "alert", DANGER, "Błędy konfiguracji Hyprland (2)", "binds.lua:42: unknown dispatcher 'focuswindw'"),
             "profile" => info("profile", 2, 2000, "rocket", ORANGE_I, "Wydajność", "profil zasilania"),
-            "player" => { self.set_ev(None); self.expanded = !self.expanded; return; }
-            "glance" => { self.set_ev(None); self.expanded = !self.expanded; self.glance_demo = self.expanded; return; }
+            "player" => { self.set_ev(None); self.expanded = !self.expanded; self.want_player = true; return; }
+            "glance" => { self.set_ev(None); self.expanded = !self.expanded; self.want_player = false; return; }
             "timer" => { self.timer_start(65.0, "Herbata"); return; }
             k if k.starts_with("phone") => {
                 let kk = match k { "phone" => "conn", "phone-off" => "disc", "phone-pair" => "pairreq", "phone-charge" => "plug", _ => "call" };
@@ -1735,6 +1746,7 @@ impl Island {
         for (e, ew) in els {
             match e {
                 El::Art(art) => {
+                    self.hit(x - 4.0, 0.0, ew + 8.0, h, Hit::Music);
                     c.rrect(x, cy - 9.0, 18.0, 18.0, 5.0, FILL);
                     if let Some(pm) = cx.imgs.get(&art, 48, cx.icons) {
                         img::draw(c, &pm, x, cy - 9.0, 18.0, 18.0, 5.0, true, 1.0);
@@ -1774,7 +1786,10 @@ impl Island {
                 }
                 El::Caps => c.icon(cx.t, x + ew / 2.0, cy, "capsLock", 14.0, accent()),
                 El::Dot(col) => c.rrect(x, cy - 3.5, 7.0, 7.0, 3.5, col),
-                El::Eq => self.eq_draw(c, x, cy - 7.0, active),
+                El::Eq => {
+                    self.hit(x - 4.0, 0.0, ew + 8.0, h, Hit::Music);
+                    self.eq_draw(c, x, cy - 7.0, active)
+                }
             }
             x += ew + 8.0;
         }
@@ -2712,6 +2727,27 @@ pub fn extract_codes(text: &str, links: &[String]) -> Vec<String> {
 mod special_tests {
     use super::*;
     // minimizing parks windows on special:minimized: no "special workspace" event for it, others still shown
+    // hover over the date / clock opens the glance even while music plays; over the art / EQ, the player
+    #[test]
+    fn hover_zone_picks_view() {
+        let open = |hit: Option<Hit>| {
+            let mut i = Island::new();
+            i.players = vec![Player { title: "t".into(), playing: true, ..Default::default() }];
+            i.hover_hit = hit;
+            i.set_hover(true, "idle");
+            i.open_at = Some(Instant::now());
+            i.tick(false, false);
+            i.mode(false, false)
+        };
+        assert_eq!(open(None), "glance");
+        assert_eq!(open(Some(Hit::Music)), "player");
+        let mut i = Island::new();
+        i.hover_hit = Some(Hit::Music);
+        i.set_hover(true, "idle");
+        i.open_at = Some(Instant::now());
+        i.tick(false, false);
+        assert_eq!(i.mode(false, false), "glance");
+    }
     #[test]
     fn minimized_is_quiet() {
         let apps = Apps { entries: Vec::new(), lang: "pl" };

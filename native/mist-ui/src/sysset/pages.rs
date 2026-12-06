@@ -440,6 +440,14 @@ impl Settings {
                     Some(Err(_)) => "Nie sprawdzono".into(),
                     None => "Sprawdzam…".into(),
                 };
+                let mist_new = d.mistver.as_ref().filter(|v| v.outdated());
+                let upd = match mist_new {
+                    Some(v) => format!("Nowy Mist {}", v.latest),
+                    None => upd,
+                };
+                if let Some(v) = mist_new {
+                    b.push(Block::Card(vec![mist_row(v)]));
+                }
                 let snd = d.snd.as_ref().and_then(|s| s.sinks.iter().find(|x| x.name == s.sink)).map(|x| format!("{} · {}%", x.desc, (x.vol * 100.0).round())).unwrap_or_else(|| "…".into());
                 b.push(Block::Caption("Na skróty".into()));
                 b.push(Block::Tiles(vec![
@@ -636,6 +644,9 @@ impl Settings {
                     _ => "info-circle",
                 };
                 b.push(Block::Card(d.info.iter().map(|(k, v)| Row::new(icon(k), k, "", Ctl::Text(v.clone()))).collect()));
+                if let Some(v) = &d.mistver {
+                    b.push(Block::Card(vec![mist_row(v)]));
+                }
                 b.push(Block::Card(vec![
                     Row::new("heart", "Wesprzyj projekt", "github.com/sponsors/wiktor-jozwiak", Ctl::Button("Sponsoruj".into(), Act::Url("https://github.com/sponsors/wiktor-jozwiak".into()), Btn::Plain)),
                     Row::new("copy", "Specyfikacja", "Kopiuj wszystkie dane do schowka", Ctl::Button("Kopiuj".into(), Act::CopyInfo, Btn::Plain)),
@@ -1045,6 +1056,12 @@ b.push(Block::Note("Filmy i muzyka w przeglądarce wstrzymują blokadę.".into()
                 };
                 let last = if d.last_upgrade.is_empty() { String::new() } else { format!("Ostatnia aktualizacja: {}", d.last_upgrade) };
                 b.push(Block::Hero { pic: String::new(), initials: String::new(), title, lines: vec![last, sub], act: Some(("Sprawdź".into(), Act::CheckUpdates)) });
+                b.push(Block::Caption("Mist".into()));
+                b.push(Block::Card(vec![match &d.mistver {
+                    Some(v) => mist_row(v),
+                    None => Row::new("brand-github", "Mist", "Sprawdzam najnowsze wydanie…", Ctl::Text(env!("CARGO_PKG_VERSION").into())),
+                }]));
+                b.push(Block::Caption("System".into()));
                 if let Some(Ok(v)) = &d.updates {
                     if !v.is_empty() {
                         b.push(Block::Card(vec![Row::new("download", "Zainstaluj aktualizacje", "Otwiera terminal (pacman / yay pyta o hasło)", Ctl::Button("Aktualizuj teraz".into(), Act::Update, Btn::Primary))]));
@@ -1065,6 +1082,18 @@ b.push(Block::Note("Filmy i muzyka w przeglądarce wstrzymują blokadę.".into()
             }
         }
         b
+    }
+}
+
+// Mist against its latest GitHub release: one row for Home (only when outdated), Updates and About
+fn mist_row(v: &backend::MistVer) -> Row {
+    if v.outdated() {
+        let url = if v.url.is_empty() { format!("https://github.com/{}/releases/latest", backend::MIST_REPO) } else { v.url.clone() };
+        Row::new("download", &format!("Dostępny Mist {}", v.latest), &format!("Masz wersję {} · zobacz, co nowego, i zaktualizuj", v.cur), Ctl::Button("Zobacz wydanie".into(), Act::Url(url), Btn::Primary))
+    } else if v.latest.is_empty() {
+        Row::new("brand-github", &format!("Mist {}", v.cur), if v.err.is_empty() { "Nie sprawdzono najnowszego wydania" } else { &v.err }, Ctl::Text(String::new()))
+    } else {
+        Row::new("circle-check", &format!("Mist {}", v.cur), if v.err.is_empty() { "Masz najnowszą wersję" } else { "Masz najnowszą wersję (sprawdzone wcześniej, teraz brak połączenia)" }, Ctl::Text(String::new()))
     }
 }
 

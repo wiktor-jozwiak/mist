@@ -11,6 +11,7 @@
 [![Stars](https://img.shields.io/github/stars/wiktor-jozwiak/mist?style=flat-square&color=e2a03f)](https://github.com/wiktor-jozwiak/mist/stargazers)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-8d8590?style=flat-square)](../../LICENSE)
 [![Discord](https://img.shields.io/badge/discord-chat-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/4rRabwQTPE)
+[![Discord](https://img.shields.io/badge/discord-support-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/KcJAmm2mjm)
 
 [English](../../README.md) · [Polski](README.pl.md) · [Deutsch](README.de.md) ·
 [Español](README.es.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
@@ -289,6 +290,10 @@ cd native && cargo build --release && cargo test --release
 | `shaders/` | 壁纸与天空着色器 |
 | `bench/` | 基准测试工具及其结果 |
 | 标签 `legacy-qml` | 最初的 Quickshell 版本 |
+
+## 社区
+
+问题、错误报告、想法或桌面截图:欢迎加入 [Mist 的 Discord 支持服务器](https://discord.gg/KcJAmm2mjm)。
 
 ## Star 历史
 

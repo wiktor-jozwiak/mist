@@ -209,7 +209,14 @@
     "caps_lock_on": "Caps Lock on",
     "caps_lock_off": "Caps Lock off",
     "num_lock_on": "Num Lock on",
-    "num_lock_off": "Num Lock off"
+    "num_lock_off": "Num Lock off",
+    "restart_to_uefi": "Restart to UEFI",
+    "terminal_tty": "Terminal (Ctrl+Alt+F2)",
+    "press_ctrl_alt_f2": "Press Ctrl+Alt+F2 to switch to a terminal",
+    "press_enter_to_log_in": "Press Enter to log in",
+    "account_locked_val": "Account locked after wrong passwords, try again in {} min",
+    "account_locked": "Account locked after wrong passwords, try again in a few minutes",
+    "action_failed": "Failed"
   },
   "start_menu": {
     "search_apps_files_and": "Search apps, files and commands…",
@@ -1760,7 +1767,17 @@
     "theme_sub": "Tint of the glass, windows and accent",
     "theme_note": "Your own theme: a JSON file in ~/.config/mist/themes (accent, tone, window_top, window_bottom).",
     "move_silently_to_the_next": "Move silently to the next desktop",
-    "move_silently_to_the_previous": "Move silently to the previous desktop"
+    "move_silently_to_the_previous": "Move silently to the previous desktop",
+    "checking_latest_release": "Checking the latest release…",
+    "mist_available_val": "Mist {} is available",
+    "you_have_version_val": "You have version {}",
+    "see_whats_new_update": "see what’s new and update",
+    "view_release": "View release",
+    "latest_release_not_checked": "Latest release not checked",
+    "no_connection_github": "No connection to GitHub",
+    "mist_up_to_date": "You have the latest version",
+    "mist_up_to_date_offline": "You have the latest version (checked earlier, offline now)",
+    "new_mist_val": "New Mist {}"
   },
   "multitasking": {
     "workspaces_vertical": "Vertical workspaces",
