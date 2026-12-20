@@ -24,6 +24,19 @@ fi
 pc=${XDG_CONFIG_HOME:-$HOME/.config}/xdg-desktop-portal
 src=$(dirname "$(readlink -f "$0")")/mist-portals.conf
 [ -f "$src" ] && ! cmp -s "$src" "$pc/mist-portals.conf" && mkdir -p "$pc" && cp "$src" "$pc/mist-portals.conf"
+# xdph's own picker (Hyprtoolkit) does not start under mist-comp: Mist's (share-picker.sh -> mist-ui-bin
+# share-picker) takes its place. An existing screencopy block keeps its other lines; a picker the user set stays.
+xc=${XDG_CONFIG_HOME:-$HOME/.config}/hypr/xdph.conf
+pk=$HOME/.local/share/mist/shell/scripts/share-picker.sh
+[ -x "$pk" ] || pk=/usr/share/mist/scripts/share-picker.sh
+if [ -x "$pk" ] && ! grep -qs custom_picker_binary "$xc"; then
+    mkdir -p "$(dirname "$xc")"
+    if grep -qs '^screencopy *{' "$xc"; then
+        sed -i "s|^screencopy *{|screencopy {\n    custom_picker_binary = $pk|" "$xc"
+    else
+        printf 'screencopy {\n    custom_picker_binary = %s\n}\n' "$pk" >> "$xc"
+    fi
+fi
 LOG=$HOME/.cache/mist/comp.log
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.old"
 # smithay warns "Unable to become drm master" for every fd logind hands over (it cannot tell); mist-comp checks itself

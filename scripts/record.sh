@@ -31,12 +31,25 @@ mkdir -p "$dir"
 ts=$(date +'%Y-%m-%d_%H.%M.%S')
 out="$dir/$word ${ts%%_*} $at ${ts#*_}.mp4"
 
+# Encoder. NVENC when the driver runs it (ffmpeg newer than the driver lists hevc_nvenc and then fails at start:
+# "Driver does not support the required nvenc API version"), so a one-frame probe decides, once per boot.
+# Else x265: at the same picture quality (SSIM) ~35 % smaller than x264 (measured 2026-12-20 on a 31 s desktop clip:
+# x264 crf 34 5.3 MB, x265 veryfast crf 37 3.6 MB, both SSIM 0.92). MIST_REC_ENC=x264 for old players.
 args=(-r "${MIST_REC_FPS:-30}")
-if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q 'hevc_nvenc'; then
-    args+=(-c hevc_nvenc -p rc=vbr -p "cq=${MIST_REC_CQ:-34}" -p "maxrate=${MIST_REC_MAXRATE:-2500k}" -p bufsize=5000k)
-else
-    args+=(-c libx264 -p "crf=${MIST_REC_CRF:-30}" -p preset=veryfast)
+encf="${XDG_RUNTIME_DIR:-/tmp}/mist-record.enc"
+enc=${MIST_REC_ENC:-}
+if [ -z "$enc" ]; then
+    [ -s "$encf" ] && enc=$(cat "$encf")
+    if [ -z "$enc" ]; then
+        if timeout 5 ffmpeg -v quiet -f lavfi -i nullsrc=s=256x256:d=0.2 -c:v hevc_nvenc -f null - >/dev/null 2>&1; then enc=nvenc; else enc=x265; fi
+        echo "$enc" > "$encf"
+    fi
 fi
+case "$enc" in
+    nvenc) args+=(-c hevc_nvenc -p rc=vbr -p "cq=${MIST_REC_CQ:-36}" -p "maxrate=${MIST_REC_MAXRATE:-1800k}" -p bufsize=3600k) ;;
+    x264)  args+=(-c libx264 -p "crf=${MIST_REC_CRF:-34}" -p preset=veryfast) ;;
+    *)     args+=(-c libx265 -p "crf=${MIST_REC_CRF:-37}" -p preset=veryfast) ;;
+esac
 
 if [ "${1:-region}" = "region" ]; then
     pkill -x slurp 2>/dev/null

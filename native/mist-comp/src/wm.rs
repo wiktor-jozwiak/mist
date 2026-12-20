@@ -26,6 +26,9 @@ pub const SPECIAL: u32 = u32::MAX - 1;
 #[derive(Default)]
 pub struct WinData {
     pub ws: Cell<u32>,
+    /// the workspace a minimized window was on: it comes back there (its own monitor), whatever workspace the
+    /// dock click asks for (the one under the pointer)
+    pub home: Cell<Option<u32>>,
     /// Hyprland-style address (hyprcompat), unique per window
     pub addr: Cell<u64>,
     /// geometry before maximize / fullscreen
@@ -389,6 +392,10 @@ impl MistComp {
         let og = self.space.output_geometry(&o).unwrap_or_default();
         let loc = self.space.element_location(w).unwrap_or_default() - og.loc;
         self.animate_out(w, true);
+        let was = data(w).ws.get();
+        if was != MINIMIZED && was != SPECIAL {
+            data(w).home.set(Some(was));
+        }
         data(w).ws.set(MINIMIZED);
         self.space.unmap_elem(w);
         self.stash.push((w.clone(), loc));
@@ -441,6 +448,8 @@ impl MistComp {
     /// workspace (onto `ws` when that one is shown, like a Windows taskbar click; else switches to it).
     pub fn restore(&mut self, w: &Window, ws: Option<u32>) {
         let cur = data(w).ws.get();
+        // minimized: back on the workspace (so the monitor) it was hidden from, not the one asked for
+        let ws = if cur == MINIMIZED { data(w).home.take().or(ws) } else { ws };
         let mut output = self.active_output();
         // a workspace asked for (Win+D bringing windows back): the monitor showing it, else its home one,
         // not the one under the pointer

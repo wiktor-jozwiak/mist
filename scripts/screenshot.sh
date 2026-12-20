@@ -25,6 +25,11 @@ if [ "$1" = "full" ]; then
     exit 0
 fi
 
+# Wycinek: mist-ui zamraża ekran w chwili naciśnięcia klawisza (grim), zaznaczenie rysuje nad zamrożonym obrazem
+# (film, menu, animacja stoją w miejscu), wycina z niego, kopiuje do schowka i pokazuje miniaturę.
+# hyprpicker -z poniżej to tylko zapas, gdy mist-ui nie działa.
+mist-ui-bin msg shot region >/dev/null 2>&1 && exit 0
+
 # 1. Błyskawiczny zrzut całego pulpitu do pamięci /tmp (RAM)
 tmp_screen="/tmp/screen_freeze_${UID}_$$.png"
 grim "$tmp_screen" || exit 1

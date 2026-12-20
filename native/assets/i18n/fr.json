@@ -1902,5 +1902,16 @@
     "val_results_in_subfolders_2": "{} résultats dans les sous-dossiers",
     "first_val_results_in_subfolders": "{} premiers résultats dans les sous-dossiers",
     "first_val_results_in_subfolders_2": "{} premiers résultats dans les sous-dossiers"
+  },
+  "sharing": {
+    "sharing_title": "Partage d'écran",
+    "sharing_pick": "Choisissez ce que vous voulez montrer",
+    "sharing_screens": "Écrans",
+    "sharing_windows": "Fenêtres",
+    "sharing_cancel": "Annuler",
+    "sharing_share": "Partager",
+    "sharing_none": "Aucune fenêtre ouverte",
+    "sharing_hint_ok": "Entrée – partager · Échap – annuler",
+    "sharing_hint": "Cliquez sur l'écran ou la fenêtre à montrer"
   }
 }

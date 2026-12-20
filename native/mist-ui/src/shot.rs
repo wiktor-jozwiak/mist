@@ -38,11 +38,12 @@ pub fn capture(o: &Opts, tx: Option<calloop::channel::Sender<crate::sys::Msg>>) 
 
 // a region: the monitor is captured first and shown frozen under the selection (a video or a menu holds still
 // while it is framed), the picked box is cut from that picture. grim -l 0: no compression, the file lives ~1 s
-pub fn freeze(o: &Opts, screen: String, tx: Option<calloop::channel::Sender<crate::sys::Msg>>) {
+// `settle`: the toolbar was on screen and must be gone first; from a key (no toolbar) the picture is taken at once,
+// the frame the user saw when they pressed it
+pub fn freeze(o: &Opts, screen: String, settle: bool, tx: Option<calloop::channel::Sender<crate::sys::Msg>>) {
     let (delay, copy) = (o.delay, o.copy);
     std::thread::spawn(move || {
-        // the toolbar must be gone from the screen first
-        std::thread::sleep(std::time::Duration::from_millis(250) + std::time::Duration::from_secs(delay as u64));
+        std::thread::sleep(std::time::Duration::from_millis(if settle { 250 } else { 0 }) + std::time::Duration::from_secs(delay as u64));
         let f = format!("{}/mist/shot-freeze-{}.png", std::env::var("XDG_RUNTIME_DIR").unwrap_or("/tmp".into()), std::process::id());
         let ok = std::process::Command::new("grim").args(["-l", "0", "-o", &screen, &f]).status().map(|s| s.success()).unwrap_or(false);
         if let (true, Some(tx)) = (ok, tx) {

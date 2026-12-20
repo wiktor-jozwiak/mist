@@ -154,7 +154,8 @@ installed it links `hyprctl` to mist-comp, which answers the requests scripts ma
 the windows that were open again (`~/.cache/mist/session.json`, written 2 s after windows change; the apps
 start fresh, each window back on its workspace, place and size). It also copies `mist-portals.conf` to
 `~/.config/xdg-desktop-portal/`, so screen sharing and screenshots in browsers go through
-xdg-desktop-portal-hyprland, and file dialogs are Mist Files windows.
+xdg-desktop-portal-hyprland, and file dialogs are Mist Files windows. The window that asks what to share is
+Mist's own (`scripts/share-picker.sh`, set as `custom_picker_binary` in `~/.config/hypr/xdph.conf`).
 
 mist-comp also speaks ext-workspace-v1 (waybar `ext/workspaces` and other bars) and logs
 `watchdog: <app> draws N frames/s while hidden` when a client keeps drawing on a hidden workspace.
@@ -188,6 +189,7 @@ mist-comp also speaks ext-workspace-v1 (waybar `ext/workspaces` and other bars) 
 | `MIST_UI_NO_BAR`, `_NO_DOCK`, `_NO_ISLAND`, `_NO_DESK`, `_NO_WALL` | leave that surface out |
 | `MIST_UI_NO_SERVICES` | no clipboard watcher and other background helpers (tests) |
 | `MIST_UI_SOCK` | the IPC socket of `mist-ui-bin msg` (a second instance for tests) |
+| `MIST_REC_ENC` / `MIST_REC_CRF` | recording encoder (`nvenc`, `x265` (default without NVENC), `x264`) and its quality, crf (x265 37, x264 34; higher = smaller file) |
 | `MIST_REC_DIR` | where screen recordings go (default: Videos/Screen recordings, `Nagrania ekranu` with a Polish `$LANG`) |
 | `MIST_OCR_LANG` | tesseract languages, e.g. `deu+eng` (default: the installed ones of `pol+eng`) |
 | `MIST_COMP_DRM_DEVICE` | the GPU mist-comp drives (e.g. `/dev/dri/card0`). mist-comp drives one GPU: on a hybrid laptop whose HDMI port is wired to the other GPU, `mist-comp --probe` lists each GPU's connected screens and the log warns at start; point this at the card with the screen you need |

@@ -33,14 +33,21 @@ struct St {
 
 // capture `addrs` (hyprctl addresses), each scaled to fit tw x th, sent as Msg::WinThumb(address, pixmap)
 pub fn capture(addrs: Vec<String>, tw: u32, th: u32, tx: calloop::channel::Sender<Msg>) {
+    capture_with(addrs, tw, th, move |a, pm| {
+        let _ = tx.send(Msg::WinThumb(a, pm));
+    });
+}
+
+// the same with any receiver (the share picker has its own channel)
+pub fn capture_with(addrs: Vec<String>, tw: u32, th: u32, mut send: impl FnMut(String, Pixmap) + Send + 'static) {
     std::thread::spawn(move || {
-        if let Err(e) = run(&addrs, tw, th, &tx) {
+        if let Err(e) = run(&addrs, tw, th, &mut send) {
             eprintln!("mist-ui: window thumbnails: {e}");
         }
     });
 }
 
-fn run(addrs: &[String], tw: u32, th: u32, tx: &calloop::channel::Sender<Msg>) -> Result<(), String> {
+fn run(addrs: &[String], tw: u32, th: u32, send: &mut dyn FnMut(String, Pixmap)) -> Result<(), String> {
     let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
     let (globals, mut q) = registry_queue_init::<St>(&conn).map_err(|e| e.to_string())?;
     let qh = q.handle();
@@ -85,7 +92,7 @@ fn run(addrs: &[String], tw: u32, th: u32, tx: &calloop::channel::Sender<Msg>) -
                 let px = unsafe { std::slice::from_raw_parts(map as *const u8, size) };
                 let alpha = matches!(fmt_e, wl_shm::Format::Argb8888);
                 if let Some(pm) = shrink(px, w, h, stride, tw, th, st.y_invert, alpha) {
-                    let _ = tx.send(Msg::WinThumb(a.clone(), pm));
+                    send(a.clone(), pm);
                 }
                 unsafe { libc::munmap(map, size) };
             }

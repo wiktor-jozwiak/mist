@@ -40,6 +40,7 @@ mod lock;
 mod appwin;
 mod edit;
 mod files;
+mod share;
 mod sysset;
 mod player;
 mod idle;
@@ -145,6 +146,10 @@ fn main() {
     }
     if args.get(1).map(|s| s.as_str()) == Some("settings") {
         std::process::exit(sysset::run(&args[2..]));
+    }
+    // `share-picker [--allow-token]`: the screen sharing picker xdph runs (share.rs)
+    if args.get(1).map(|s| s.as_str()) == Some("share-picker") {
+        std::process::exit(share::run(&args[2..]));
     }
     if args.get(1).map(|s| s.as_str()) == Some("files") {
         std::process::exit(files::run(&args[2..]));

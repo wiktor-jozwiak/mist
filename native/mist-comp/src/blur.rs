@@ -46,7 +46,7 @@ pub fn rule(namespace: &str) -> Option<f32> {
 /// client-side shadow around it).
 pub fn window_rule(app_id: &str) -> bool {
     thread_local!(static OFF: bool = std::env::var("MIST_COMP_BLUR").is_ok_and(|v| v == "0"));
-    !OFF.with(|o| *o) && matches!(app_id, "zen" | "zen-browser" | "zen-beta" | "mist-files" | "mist-settings")
+    !OFF.with(|o| *o) && matches!(app_id, "zen" | "zen-browser" | "zen-beta" | "mist-files" | "mist-settings" | "mist-share")
 }
 
 const PASSES: usize = 4;

@@ -945,7 +945,7 @@ impl App {
                 self.pane_close();
                 if let Some(o) = o.filter(|o| o.0 == "region") {
                     self.shot_opts = o;
-                    crate::shot::freeze(&crate::shot::Opts { mode: o.0, delay: o.1, copy: o.2 }, scr, self.tx.clone());
+                    crate::shot::freeze(&crate::shot::Opts { mode: o.0, delay: o.1, copy: o.2 }, scr, true, self.tx.clone());
                 } else if let Some(o) = o {
                     self.shot_opts = o;
                     crate::shot::capture(&crate::shot::Opts { mode: o.0, delay: o.1, copy: o.2 }, self.tx.clone());
@@ -2055,12 +2055,13 @@ impl App {
             }
             ("shot", m @ ("screen" | "window" | "region")) => {
                 let m: &'static str = match m { "screen" => "screen", "window" => "window", _ => "region" };
+                let toolbar = self.pane.as_ref().map(|p| p.p.name() == "shot").unwrap_or(false);
                 self.pane_close();
                 self.shot_opts.0 = m;
                 let o = crate::shot::Opts { mode: m, delay: self.shot_opts.1, copy: self.shot_opts.2 };
                 if m == "region" {
                     let scr = self.focused_screen();
-                    crate::shot::freeze(&o, scr, self.tx.clone());
+                    crate::shot::freeze(&o, scr, toolbar, self.tx.clone());
                 } else {
                     crate::shot::capture(&o, self.tx.clone());
                 }

@@ -1902,5 +1902,16 @@
     "val_results_in_subfolders_2": "{} Treffer in Unterordnern",
     "first_val_results_in_subfolders": "erste {} Treffer in Unterordnern",
     "first_val_results_in_subfolders_2": "erste {} Treffer in Unterordnern"
+  },
+  "sharing": {
+    "sharing_title": "Bildschirmfreigabe",
+    "sharing_pick": "Wähle, was du zeigen möchtest",
+    "sharing_screens": "Bildschirme",
+    "sharing_windows": "Fenster",
+    "sharing_cancel": "Abbrechen",
+    "sharing_share": "Teilen",
+    "sharing_none": "Keine offenen Fenster",
+    "sharing_hint_ok": "Enter – teilen · Esc – abbrechen",
+    "sharing_hint": "Klicke auf den Bildschirm oder das Fenster, das du zeigen möchtest"
   }
 }

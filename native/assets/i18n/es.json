@@ -1902,5 +1902,16 @@
     "val_results_in_subfolders_2": "{} resultados en subcarpetas",
     "first_val_results_in_subfolders": "primeros {} resultados en subcarpetas",
     "first_val_results_in_subfolders_2": "primeros {} resultados en subcarpetas"
+  },
+  "sharing": {
+    "sharing_title": "Compartir pantalla",
+    "sharing_pick": "Elige qué quieres mostrar",
+    "sharing_screens": "Pantallas",
+    "sharing_windows": "Ventanas",
+    "sharing_cancel": "Cancelar",
+    "sharing_share": "Compartir",
+    "sharing_none": "No hay ventanas abiertas",
+    "sharing_hint_ok": "Intro – compartir · Esc – cancelar",
+    "sharing_hint": "Haz clic en la pantalla o ventana que quieres mostrar"
   }
 }

@@ -4,7 +4,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Added
+- Screen sharing picker (`mist-ui-bin share-picker`, `scripts/share-picker.sh`): when Discord, a browser or OBS
+  asks to share the screen, Mist shows its own window, screens and windows as cards with a live picture each
+  (grim for a screen, hyprland-toplevel-export for a window). xdph's own picker is a Hyprtoolkit window that does
+  not start under mist-comp, so the share died before the source was chosen. `start-mist` sets
+  `custom_picker_binary` in `~/.config/hypr/xdph.conf` (a picker you set yourself stays). Tests
+  `t-share.sh` (the picker alone), `t-xdph-picker.sh` (portal + xdph + picker, one frame of each stream).
+
 ### Fixed
+- A window minimized from the dock (or Win+D) comes back on the monitor it was hidden from; the dock asked for
+  the workspace under the pointer and the window landed on the wrong screen. Test `t-restore-mon.sh`.
+- Screenshot of a region (Print, Super+Shift+S) freezes the screen at the key press: `screenshot.sh` goes through
+  mist-ui (`msg shot region`), which takes the picture at once (no 250 ms wait, that was only for its toolbar)
+  and draws the selection over it, so a video or a menu stands still while it is framed. hyprpicker stays as a
+  fallback. Test `t-shotfreeze.sh`.
+- Screen recording files: the encoder is chosen by a probe (NVENC only when the driver runs it; ffmpeg newer
+  than the driver lists `hevc_nvenc` and then fails at start), otherwise x265 `veryfast` crf 37 instead of x264
+  crf 30: on a 31 s desktop clip 3.6 MB at the same SSIM as x264's 5.3 MB. NVENC: cq 36, maxrate 1800k (were 34
+  and 2500k). `MIST_REC_ENC=x264|x265|nvenc`, `MIST_REC_CRF`, `MIST_REC_CQ`, `MIST_REC_MAXRATE` override.
 - Desktop, Czas widget: the year's last second counted as the whole year (f32 rounded it up to 1.0); the
   parts of time passed are worked out in f64 and stay below 1. CI, which runs in UTC, failed on it.
 - Weather card: an hour or a day picked with a click goes back to "now" 2.5 s after the pointer leaves the
