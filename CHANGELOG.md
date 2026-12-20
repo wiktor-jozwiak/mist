@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-20
+
 ### Added
 - Screen sharing picker (`mist-ui-bin share-picker`, `scripts/share-picker.sh`): when Discord, a browser or OBS
   asks to share the screen, Mist shows its own window, screens and windows as cards with a live picture each
