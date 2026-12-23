@@ -74,6 +74,7 @@ pub enum Msg {
     IdleCfg,
     ConfErr(String, String), // a file in ~/.config/mist that is not JSON: its name, where it breaks ("" = it is fine)
     Polkit(crate::polkit::Ev),
+    BtAgent(crate::btagent::Ev),
     Shot(String),
     // the screen frozen for a region screenshot: the picture, the monitor, copy to the clipboard
     ShotFrozen(String, String, bool),
@@ -611,9 +612,10 @@ pub fn conf_field(v: &Value) -> Option<String> {
         ("accent", Some(s)) => s == "wallpaper" || hex(s),
         ("lang", Some(s)) => s == "auto" || crate::i18n::LANGS.iter().any(|l| l.0 == s),
         ("contrast", Some(s)) => s == "high" || s == "normal",
+        ("motion", Some(s)) => s == "reduced" || s == "normal",
         _ => false,
     };
-    ["theme", "accent", "lang", "contrast"].into_iter().find(|k| !v[*k].is_null() && !ok(k, &v[*k])).map(|k| {
+    ["theme", "accent", "lang", "contrast", "motion"].into_iter().find(|k| !v[*k].is_null() && !ok(k, &v[*k])).map(|k| {
         let shown = v[k].as_str().map(String::from).unwrap_or_else(|| v[k].to_string());
         format!("pole {k}: nieznana wartość {}", shown.chars().take(24).collect::<String>())
     })

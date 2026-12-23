@@ -35,52 +35,63 @@
 
 ## {{h_tour}}
 
+### {{h_t_desk}}
+
 <div align="center">
 
 <img src="../img/island.webp" alt="{{alt_island}}" width="100%">
 
 <sub>{{sub_island}}</sub>
 
-<br><br>
+</div>
+
+{{t_desk}}
+
+### {{h_t_wall}}
 
 <table>
   <tr>
     <td width="50%" align="center"><img src="../img/weather.webp" alt="{{alt_weather}}" width="100%"><br><sub>{{sub_weather}}</sub></td>
     <td width="50%" align="center"><img src="../img/wallpaper.webp" alt="{{alt_wall}}" width="100%"><br><sub>{{sub_wall}}</sub></td>
   </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/start.webp" alt="{{alt_start}}" width="100%"><br><sub>{{sub_start}}</sub></td>
-    <td align="center"><img src="../img/panels/spotlight.webp" alt="{{alt_spot}}" width="100%"><br><sub>{{sub_spot}}</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/files.webp" alt="{{alt_files}}" width="100%"><br><sub>{{sub_files}}</sub></td>
-    <td align="center"><img src="../img/panels/player.webp" alt="{{alt_player}}" width="100%"><br><sub>{{sub_player}}</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/settings.webp" alt="{{alt_set}}" width="100%"><br><sub>{{sub_set}}</sub></td>
-    <td align="center"><img src="../img/panels/control.webp" alt="{{alt_cc}}" width="100%"><br><sub>{{sub_cc}}</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/calendar.webp" alt="{{alt_cal}}" width="100%"><br><sub>{{sub_cal}}</sub></td>
-    <td align="center"><img src="../img/panels/emoji.webp" alt="{{alt_emoji}}" width="100%"><br><sub>{{sub_emoji}}</sub></td>
-  </tr>
 </table>
 
-<img src="../img/themes.webp" alt="{{alt_themes}}" width="100%">
+<img src="../img/wallpapers.webp" alt="{{alt_walls}}" width="100%">
 
-<sub>{{sub_themes}}</sub>
+{{t_wall}}
 
-<br><br>
+### {{h_t_panels}}
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-files.svg" alt="" width="88"><br><b>Mist Files</b><br><sub>{{app_files}}</sub></td>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-player.svg" alt="" width="88"><br><b>Mist Player</b><br><sub>{{app_player}}</sub></td>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-settings.svg" alt="" width="88"><br><b>{{app_set_name}}</b><br><sub>{{app_set}}</sub></td>
+    <td width="50%" align="center"><img src="../img/panels/start.webp" alt="{{alt_start}}" width="100%"><br><sub>{{sub_start}}</sub></td>
+    <td width="50%" align="center"><img src="../img/panels/spotlight.webp" alt="{{alt_spot}}" width="100%"><br><sub>{{sub_spot}}</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../img/panels/control.webp" alt="{{alt_cc}}" width="100%"><br><sub>{{sub_cc}}</sub></td>
+    <td align="center"><img src="../img/panels/calendar.webp" alt="{{alt_cal}}" width="100%"><br><sub>{{sub_cal}}</sub></td>
   </tr>
 </table>
 
-<br>
+{{t_panels}}
+
+### {{h_t_apps}}
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="../img/panels/files.webp" alt="{{alt_files}}" width="100%"><br><sub>{{sub_files}}</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/player.webp" alt="{{alt_player}}" width="100%"><br><sub>{{sub_player}}</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="{{alt_set}}" width="100%"><br><sub>{{sub_set}}</sub></td>
+  </tr>
+</table>
+
+### {{h_t_themes}}
+
+<img src="../img/themes.webp" alt="{{alt_themes}}" width="100%">
+
+{{sub_themes}}
+
+<div align="center">
 
 <a href="https://youtu.be/mwisDtz0Yd0"><img src="../img/demo-poster.webp" alt="Mist demo video (40 s)" width="720"></a>
 
@@ -90,17 +101,9 @@
 
 ## {{h_what}}
 
-**{{g_shell}}**
+{{what_intro}}
 
-{{b_shell}}
-
-**{{g_desk}}**
-
-{{b_desk}}
-
-**{{g_repl}}**
-
-{{b_repl}}
+{{what_t}}
 
 {{langs}}
 
@@ -197,6 +200,10 @@ cd native && cargo build --release && cargo test --release
 {{dev_pics}}
 
 {{paths_t}}
+
+## {{h_community}}
+
+{{community}}
 
 ## {{h_stars}}
 

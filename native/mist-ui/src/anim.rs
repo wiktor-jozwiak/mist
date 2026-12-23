@@ -39,13 +39,34 @@ impl Anim {
     }
     // go to `to` from wherever the value is now (a Behavior)
     pub fn set(&mut self, to: f32, dur: f32, ease: Ease) {
+        self.set_reduced(to, dur, ease, crate::theme::reduce_motion());
+    }
+    // reduced motion: straight to the target (value() returns `to` for a zero duration)
+    fn set_reduced(&mut self, to: f32, dur: f32, ease: Ease, reduced: bool) {
         if (to - self.to).abs() < 1e-6 {
             return;
         }
         self.from = self.value();
         self.to = to;
         self.start = Instant::now();
-        self.dur = dur;
+        self.dur = if reduced { 0.0 } else { dur };
         self.ease = ease;
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reduced_motion_jumps_to_the_target() {
+        let mut a = Anim::new(0.0);
+        a.set_reduced(1.0, 300.0, Ease::OutCubic, true);
+        assert!(!a.running());
+        assert_eq!(a.value(), 1.0);
+        let mut b = Anim::new(0.0);
+        b.set_reduced(1.0, 300.0, Ease::OutCubic, false);
+        assert!(b.running() && b.value() < 1.0);
     }
 }

@@ -48,89 +48,87 @@ Mist 由两个程序组成，各自都能单独使用：
 
 ## 一览
 
+### 桌面
+
 <div align="center">
 
 <img src="../img/island.webp" alt="灵动岛：一条通知、音量、即将下雨、下一个日程" width="100%">
 
-<sub>灵动岛：通知、音量、一小时内降雨、下一个日程</sub>
+<sub>灵动岛：媒体、计时器、来电、通知、音量、一小时内降雨、下一个日程</sub>
 
-<br><br>
+</div>
 
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="../img/weather.webp" alt="雨中的天气卡片，背后是实时天空" width="100%"><br><sub>天气卡片之下是随天气和时间变化的实时天空</sub></td>
-    <td width="50%" align="center"><img src="../img/wallpaper.webp" alt="沙丘，GLSL 动态壁纸" width="100%"><br><sub>GLSL 动态壁纸、照片，或当前天气的天空</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/start.webp" alt="开始菜单：搜索框、常用应用、今天的日历、手机" width="100%"><br><sub>开始菜单：应用、文件、命令、今天和手机</sub></td>
-    <td align="center"><img src="../img/panels/spotlight.webp" alt="Spotlight 回答 128*42" width="100%"><br><sub>Spotlight：应用、文件、命令、计算、单位、时区、表情、网页</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/files.webp" alt="Mist Files：详细信息视图中的文件夹" width="100%"><br><sub>Mist Files，同时也是所有应用的文件选择器</sub></td>
-    <td align="center"><img src="../img/panels/player.webp" alt="Mist Player：视频上的控制栏" width="100%"><br><sub>基于 libmpv 的 Mist Player：章节、音轨、画中画</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/settings.webp" alt="设置的个性化页面" width="100%"><br><sub>设置：所有选项在一个窗口里，立即生效</sub></td>
-    <td align="center"><img src="../img/panels/control.webp" alt="控制中心" width="100%"><br><sub>控制中心：网络、蓝牙、手机、声音、夜间模式</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/calendar.webp" alt="日历" width="100%"><br><sub>日历：月视图、日程、新建事件</sub></td>
-    <td align="center"><img src="../img/panels/emoji.webp" alt="表情选择器" width="100%"><br><sub>可搜索、分类的表情选择器</sub></td>
-  </tr>
-</table>
+- **顶栏与 Dock：** 当前应用、系统托盘、网络、蓝牙、声音、CPU 和内存；固定和运行中的应用，带放大效果和窗口实时缩略图。
+- **时钟与玻璃卡片：** 天气、Garmin 身体状态、跑步、音乐、日历、系统、世界时钟、带待办的便笺、太阳和月亮、相框、
+  设备电量。Garmin 卡片显示本地 SQLite 文件中你自己的 Garmin Connect 数据，登录一次之前保持隐藏（[指南](../guides/garmin.md)）。
+- **灵动岛：** 点击胶囊打开它的卡片，再点一次关闭。配置文件里的错误会在这里提示，并给出行号和列号。
 
-<img src="../img/themes.webp" alt="控制中心的七种内置主题" width="100%">
-
-<sub>Mist、Catppuccin、Nord、Gruvbox、Tokyo Night、Rosé Pine、Dracula，或你自己的 JSON 文件。玻璃、窗口和强调色实时切换。</sub>
-
-<br><br>
+### 天气与动态壁纸
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-files.svg" alt="" width="88"><br><b>Mist Files</b><br><sub>标签页、预览、智能搜索、系统文件选择器</sub></td>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-player.svg" alt="" width="88"><br><b>Mist Player</b><br><sub>libmpv、MPRIS、画中画、平稳帧节奏</sub></td>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-settings.svg" alt="" width="88"><br><b>设置</b><br><sub>显示、声音、网络、桌面、小组件、语言</sub></td>
+    <td width="50%" align="center"><img src="../img/weather.webp" alt="雨中的天气卡片，背后是实时天空" width="100%"><br><sub>天气卡片的天空随天气和你指向的时刻变化</sub></td>
+    <td width="50%" align="center"><img src="../img/wallpaper.webp" alt="云海上的鲸鱼，一张动态壁纸" width="100%"><br><sub>GLSL 动态壁纸、照片，或当前天气的天空</sub></td>
   </tr>
 </table>
 
-<br>
+<img src="../img/wallpapers.webp" alt="九张动态壁纸：海上日落、云上城堡、鲸鱼、狐狸与极光、锦鲤池、樱花、黑洞、合成波、蘑菇村" width="100%">
+
+46 个动态场景：风景、童话和夜景，其中一些跟随真实的太阳、月亮和天气。只编译屏幕上正在显示的场景，
+并以低 GPU 优先级绘制，不会拖慢窗口。[天气](https://open-meteo.com)来自 Open-Meteo，无需账号。
+
+### 面板
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="../img/panels/start.webp" alt="开始菜单：搜索框、常用应用、今天的日历、手机" width="100%"><br><sub><b>开始</b>：应用、文件、命令、今天和手机</sub></td>
+    <td width="50%" align="center"><img src="../img/panels/spotlight.webp" alt="Spotlight 回答 128*42" width="100%"><br><sub><b>Spotlight</b>：应用、文件、计算、单位、时区、表情、网页</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../img/panels/control.webp" alt="控制中心" width="100%"><br><sub><b>控制中心</b>：网络、蓝牙、手机、声音、夜间模式</sub></td>
+    <td align="center"><img src="../img/panels/calendar.webp" alt="日历" width="100%"><br><sub><b>日历</b>：月视图、日程、新建事件</sub></td>
+  </tr>
+</table>
+
+此外还有：应用切换器、通知中心、剪贴板历史、表情选择器、会话菜单、Windows 11 风格的窗口贴靠（`Super + Z`）、
+基于 PAM 的锁屏，以及冻结画面后截图（带 OCR 和取色器）。
+
+### 应用
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="../img/panels/files.webp" alt="Mist Files：详细信息视图中的文件夹" width="100%"><br><sub><b>Mist Files</b>：标签页、预览、智能搜索、U 盘；同时也是所有应用的文件选择器</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/player.webp" alt="Mist Player：视频上的控制栏" width="100%"><br><sub>基于 libmpv 的 <b>Mist Player</b>：章节、音轨字幕、MPRIS、画中画</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="设置的个性化页面" width="100%"><br><sub><b>设置</b>：所有选项集中在一个窗口，立即生效</sub></td>
+  </tr>
+</table>
+
+### 主题
+
+<img src="../img/themes.webp" alt="七个内置主题下的设置窗口" width="100%">
+
+Mist、Catppuccin、Nord、Gruvbox、Tokyo Night、Rosé Pine、Dracula，或你自己的 JSON 文件。玻璃、窗口和强调色在 shell 和应用中实时切换。
+
+<div align="center">
 
 <a href="https://youtu.be/mwisDtz0Yd0"><img src="../img/demo-poster.webp" alt="Mist demo video (40 s)" width="720"></a>
 
-<sub>40 秒演示，在无头 <code>mist-comp</code> 会话中用演示数据录制。音乐：JonasBlakewood 的 <i>Trap Beat</i>（Pixabay） · <a href="https://github.com/user-attachments/assets/ed8137a5-daf5-488e-8515-686aa54e6e07">MP4</a></sub>
+<sub>旧版本的 40 秒演示，在无显示器的 <code>mist-comp</code> 会话中用示例数据录制 · <a href="https://github.com/user-attachments/assets/ed8137a5-daf5-488e-8515-686aa54e6e07">MP4</a></sub>
 
 </div>
 
 ## 功能
 
-**外壳**
+Mist 取代了通常那一堆独立程序：
 
-- **顶栏：** 当前应用、系统托盘（StatusNotifierItem + dbusmenu）、网络、蓝牙、声音、CPU 和内存、时钟。
-- **Dock：** 固定和运行中的应用、放大效果、带实时缩略图的窗口选择。
-- **灵动岛：** 带均衡器的媒体、计时器、电话、通知、音量、大写锁定，以及配置文件出错时的提示（带行号和列号）。
-- **面板：** 开始菜单、Spotlight、应用切换器、控制中心、通知中心、日历、剪贴板历史、表情、会话菜单。搜索框
-  和普通文本框一样：光标、方向键、Shift 和 Ctrl+A 选择。
-- **截图：** 在冻结的屏幕上选择区域、工具栏、屏幕文字识别（OCR）、取色器。
-- **窗口贴靠**，Windows 11 风格：拖到边缘或角落，绿色按钮或 `Super + Z` 打开 Snap Layouts，Snap Assist。
-- **锁屏** 基于 PAM，可以设置时钟样式、模糊和变暗。
-
-**桌面**
-
-- **时钟和玻璃卡片：** 天气、Garmin 身体准备度、跑步、音乐、日历、系统、世界时钟、带待办的便签、一天的进度、
-  太阳和月亮、相框、设备电量。Garmin 卡片显示你自己的 Garmin Connect 数据，同步到本地 SQLite 文件，在你登录
-  一次之前保持隐藏（[指南](../guides/garmin.md)）。
-- **天气** 来自 [Open-Meteo](https://open-meteo.com)，无需账号：逐小时曲线、四天预报、未来一小时的降雨、
-  太阳和月亮的一天。卡片的天空按天气和你指向的时刻实时绘制，背景是五种风景之一（田野、湖泊、山脉、城市、大海）。
-- **壁纸：** 照片、实时 GLSL 场景，或当前天气的天空。
-- **主题：** Mist、Catppuccin、Nord、Gruvbox、Tokyo Night、Rosé Pine、Dracula，或你自己的 JSON 文件。玻璃、
-  窗口和强调色在外壳以及 Files、Player 和设置中实时切换。
-
-**它取代了什么**
-
-- **守护进程：** 通知服务、polkit 代理、锁屏、空闲和睡眠。
-- **应用：** Mist Files、Mist Player 和设置（显示、声音、蓝牙、网络、电源、应用、壁纸、桌面和小组件、锁屏、
-  通知、语言）。
-- **手机**，通过 KDE Connect：电量、通知、面板中的短信和联系人、灵动岛中的来电（来电可用 ADB 作为备用）。
+| 代替 | Mist 提供 |
+|---|---|
+| 通知守护进程、polkit 代理、锁屏程序、空闲守护进程 | 这四项都在 shell 里 |
+| 文件管理器、视频播放器、设置应用 | Mist Files、Mist Player、设置 |
+| 蓝牙配对代理 | 在弹窗中用 PIN 或验证码配对（键盘、手机、老式耳机） |
+| U 盘自动挂载工具 | Files 中的 U 盘、SD 卡和硬盘：点击挂载，按钮弹出（暂不支持加密卷） |
+| 手机助手 | KDE Connect：电量、通知、短信、联系人、灵动岛来电（ADB 作为备用） |
+| 手动更新 | 设置 > 更新会安装新版本、校验，失败时回退（0.4.1 之后） |
 
 界面支持**英语、波兰语、德语、西班牙语和法语**，跟随 `$LANG` 或设置中的选择。每种语言是
 [native/assets/i18n](../../native/assets/i18n) 中的一个 JSON 文件。
@@ -154,7 +152,7 @@ Mist 最初是一个 Quickshell 配置，空闲时占用 428 MB 内存和 9.5 % 
 <br>
 
 **Shell。** 每个 shell 单独运行在全新的无头 sway 中，由 GPU 渲染（RTX 4060，两个 1080p 输出），使用其软件包
-自带的配置；运行 3 次取中位数（[bench/shells.sh](../../bench/shells.sh)）。*空闲*：一分钟内什么都不发生。
+自带的配置；运行 3 次取中位数，2026 年 11 月（[bench/shells.sh](../../bench/shells.sh)）。*空闲*：一分钟内什么都不发生。
 *活动*：每 2 秒切换工作区，每 6 秒打开一个窗口，每 10 秒一条通知。CPU 为单核百分比。
 
 | Shell | 绘制内容 | 内存 (PSS) | GPU 内存 | CPU 空闲 | CPU 活动 |
@@ -185,7 +183,7 @@ Hyprland 和 niri 没有可由脚本启动的无头模式，因此未列入表�
 
 ## mist-comp
 
-Mist 自己的 Wayland 合成器，基于 [Smithay]，约 14 000 行 Rust，带登录界面。它运行同一个外壳，并实现了足够多的
+Mist 自己的 Wayland 合成器，基于 [Smithay]，约 15 000 行 Rust，带登录界面。它运行同一个外壳，并实现了足够多的
 Hyprland IPC，使 `hyprctl` 和 Mist 的脚本无需修改即可工作。它仍是实验性的，也是作者在 Hyprland 之外的日常会话。
 
 - **窗口：** Mist 标题栏或应用自带标题栏、圆角和阴影、半透明窗口与面板下的玻璃模糊、Overview
@@ -194,7 +192,7 @@ Hyprland IPC，使 `hyprctl` 和 Mist 的脚本无需修改即可工作。它仍
   只收到一帧，而不是六十帧。
 - **会话：** 通过 logind 使用 DRM / KMS、显示器热插拔、VRR、explicit sync、XWayland、通过门户共享屏幕，约 45
   个协议。崩溃后窗口会回到原来的工作区；`mist-session restart` 无需注销即可加载新版本。
-- **测试：** 66 个运行在无头后端上的嵌套测试，CI 中使用软件渲染器运行。
+- **测试：** 80 多个运行在无头后端上的嵌套测试，CI 中使用软件渲染器运行。
 
 尚未支持：平铺、撕裂控制、在 NVIDIA 上验证过的直接扫描输出。配置：
 [docs/CONFIG.md](../CONFIG.md#compconf-outputs-mist-comp-only)；`mist-comp migrate` 可转换 Hyprland 配置。
@@ -222,6 +220,8 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 每个[发布版本](https://github.com/wiktor-jozwiak/mist/releases)都附带预编译二进制文件。
 
+更新：设置 > 更新，或 `scripts/update.sh install <version>`（0.4.1 之后）。有本地改动的检出不会被改动。
+
 <details>
 <summary>依赖</summary>
 
@@ -231,7 +231,7 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 `libseat`、`libdrm`、`systemd-libs`。
 
 **运行：** `pipewire-pulse`、`wireplumber`、`networkmanager`、`wl-clipboard`、`grim`、`slurp`、`polkit`、
-`noto-fonts`、`noto-fonts-emoji`。可选：`ddcutil`（显示器亮度）、`kdeconnect` 或 `android-tools`（手机）。
+`noto-fonts`、`noto-fonts-emoji`。可选：`ddcutil`（显示器亮度）、`kdeconnect` 或 `android-tools` （手机）、`bluez` 和 `bluez-utils`（蓝牙）、`udisks2`（U 盘）。
 各自启用的功能：[docs/CONFIG.md](../CONFIG.md#optional-integrations)。
 
 **字体：** 界面按 SF Pro 设计，但 Mist 不能附带它。没有它时使用 Inter，其次是 Noto Sans。
@@ -276,10 +276,10 @@ cd native && cargo build --release && cargo test --release
 
 每个界面都能离屏渲染，因此无需动正在运行的会话就能检查改动：
 `mist-ui-bin --pane-png spotlight 1920 1080 out.png`、`mist-ui-bin --desk-png dir`、
-`mist-wall-bin --png out.ppm dunes 1920 1080`。`native/mist-comp/tests/run-all.sh` 在嵌套窗口中运行合成器测试。
+`mist-wall-bin --png out.ppm dunes 1920 1080`（需要 Wayland 显示）。`native/mist-comp/tests/run-all.sh` 在嵌套窗口中运行合成器测试。
 更多内容见 [native/README.md](../../native/README.md) 和 [CONTRIBUTING.md](../../CONTRIBUTING.md)。
 
-本页图片来自同样的离屏渲染，使用演示数据：`docs/img/hero.sh`、`docs/img/panels.sh`、`docs/img/gifs.sh`。
+本页图片来自同样的离屏渲染，使用演示数据：`docs/img/hero.sh`、`docs/img/panels.sh`、`docs/img/gifs.sh`, `docs/img/wallpapers.sh`。
 
 | 路径 | 内容 |
 |---|---|
@@ -293,7 +293,7 @@ cd native && cargo build --release && cargo test --release
 
 ## 社区
 
-问题、错误报告、想法或桌面截图:欢迎加入 [Mist 的 Discord 支持服务器](https://discord.gg/KcJAmm2mjm)。
+提问、报告问题、提想法或晒你的桌面：欢迎加入 [Mist Discord 支持服务器](https://discord.gg/KcJAmm2mjm)。
 
 ## Star 历史
 

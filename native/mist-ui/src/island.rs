@@ -178,7 +178,27 @@ pub enum Hit {
     OpenLink(String),
     DesktopAction(u32, String),
     Music, // the idle pill's art / EQ: hover opens the player, not the glance
+    Agenda, // the glance's calendar button
 }
+
+// what a click on the shape itself (no button under it) did
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tap {
+    None,
+    Changed, // opened / closed one of the island's own cards
+    Event,   // the shown event's own action
+}
+
+// a button held down on the island: it is a click only if it is let go on the same thing
+struct Held {
+    button: u32,
+    hit: Option<Hit>,
+    view: (&'static str, String),
+    fresh: bool, // the view had only just appeared: the click was aimed at what was there before
+}
+
+// a view younger than this does not take clicks on its shape or the calendar button
+const FRESH_MS: u64 = 300;
 
 pub struct Island {
     pub ev: Option<Ev>,
@@ -191,6 +211,9 @@ pub struct Island {
     want_player: bool,
     pub hover: bool,
     open_at: Option<Instant>,
+    rest: (f32, f32), // where the pointer was when open_at was (re)started
+    held: Option<Held>,
+    view_at: ((&'static str, String), Instant), // the view last drawn, since when
     close_at: Option<Instant>,
     pub replying: bool,
     pub reply: String,
@@ -281,7 +304,7 @@ impl Island {
         let now = Instant::now();
         Island {
             ev: None, queue: Vec::new(), last: HashMap::new(), ev_until: None, start: now, armed: false, expanded: false, want_player: false, hover: false,
-            open_at: None, close_at: None, replying: false, reply: String::new(), players: Vec::new(), pick: None, self_until: None, last_track: String::new(),
+            open_at: None, rest: (0.0, 0.0), held: None, view_at: (("idle", String::new()), now), close_at: None, replying: false, reply: String::new(), players: Vec::new(), pick: None, self_until: None, last_track: String::new(),
             last_playing: false, track_at: None, state_at: None, audio: Audio::default(), audio_seen: false, dev_armed_at: Some(now), vol_recent_until: None,
             layout: String::new(), sharing: false, rec: None, cast_on: false, share_since: now, share_at: None, submap: String::new(), shot_at: None, fullscreen: false,
             focus_class: String::new(), burst: (String::new(), 0, None),
@@ -832,6 +855,15 @@ impl Island {
             }
             return;
         }
+        // mist-comp sticky keys: what is latched now ("shift,ctrl", "" when nothing). A toast while something waits
+        // for the next key; letting go is silent (it happens after every capital letter).
+        if t == "sticky" {
+            let names: Vec<&str> = s("keys").split(',').filter(|k| !k.is_empty()).map(|k| match k { "shift" => "Shift", "ctrl" => "Ctrl", "alt" => "Alt", _ => "AltGr" }).collect::<Vec<_>>();
+            if !names.is_empty() && self.armed {
+                self.push(info("sticky", 2, 1800, "keyboard", accent(), &names.join(" + "), "czeka na następny klawisz"));
+            }
+            return;
+        }
         if t == "cam" {
             self.cam_busy = o["on"].as_bool().unwrap_or(false);
             self.cam_apps = o["apps"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -1220,6 +1252,60 @@ impl Island {
         }
         let _ = mode;
     }
+    // the pointer moved over the shape: only one that rests there opens a card, not one passing through
+    pub fn hover_move(&mut self, x: f32, y: f32) {
+        if self.open_at.is_some() && (x - self.rest.0).hypot(y - self.rest.1) > 4.0 {
+            self.rest = (x, y);
+            self.open_at = Some(Instant::now() + Duration::from_millis(220));
+        }
+    }
+    fn view_id(&self, mode: &'static str) -> (&'static str, String) {
+        let ev = self.ev.as_ref().filter(|e| e.view == mode);
+        (mode, ev.map(|e| format!("{}|{}", e.key, e.title)).unwrap_or_default())
+    }
+    pub fn press(&mut self, button: u32, hit: Option<Hit>, mode: &'static str) {
+        let view = self.view_id(mode);
+        let fresh = mode != "idle" && (self.view_at.0 != view || self.view_at.1.elapsed() < Duration::from_millis(FRESH_MS));
+        self.held = Some(Held { button, hit, view, fresh });
+        // the click decides now: no card opening under a held button
+        self.open_at = None;
+    }
+    // a real click: the button pressed here, let go on the same target of the same view
+    pub fn release(&mut self, button: u32, hit: &Option<Hit>, mode: &'static str) -> bool {
+        if self.held.as_ref().map(|h| h.button) != Some(button) {
+            return false;
+        }
+        let h = self.held.take().unwrap();
+        let guarded = matches!(hit, None | Some(Hit::Agenda)) && h.fresh;
+        h.hit == *hit && h.view == self.view_id(mode) && !guarded
+    }
+    pub fn collapse(&mut self) {
+        self.open_at = None;
+        self.close_at = None;
+        self.expanded = false;
+    }
+    // a left click on the shape: the idle pill opens its card at once, a second click closes it
+    pub fn tap(&mut self, mode: &str) -> Tap {
+        match mode {
+            "idle" => {
+                self.open_at = None;
+                self.close_at = None;
+                self.want_player = false;
+                self.expanded = true;
+                Tap::Changed
+            }
+            "glance" => {
+                self.collapse();
+                Tap::Changed
+            }
+            "track" if self.player().is_some() => {
+                self.open_player();
+                Tap::Changed
+            }
+            "player" | "call" => Tap::None,
+            _ => Tap::Event,
+        }
+    }
 
     pub fn demo(&mut self, kind: &str) {
         let a = accent();
@@ -1249,6 +1335,7 @@ impl Island {
             "kbd" => info("kbd", 2, 2000, "keyboard", a, "Polish", "układ klawiatury"),
             "caps" => info("lock", 2, 1600, "capsLock", a, "Caps Lock włączony", ""),
             "num" => info("lock", 2, 1600, "numbers", T3, "Num Lock wyłączony", ""),
+            "sticky" => info("sticky", 2, 1800, "keyboard", a, "Shift + Ctrl", "czeka na następny klawisz"),
             "cal" => { let mut e = info("cal", 2, 5000, "calEvent", a, "Trening interwałowy", "za 5 min · Stadion"); e.act = Act::Popup("calendar".into()); e }
             "cal-now" => { let mut e = info("cal", 3, 6000, "calEvent", a, "Trening interwałowy", "zaczyna się teraz · Stadion"); e.pulse = true; e.act = Act::Popup("calendar".into()); e }
             "rain" => info("rain", 2, 5000, "umbrella", a, "Deszcz za ok. 30 min", "Kraków"),
@@ -1435,14 +1522,14 @@ impl Island {
                 (Self::els_w(&els, self.date_a.target()) + 28.0, 30.0)
             }
             "glance" => {
-                let evs = data::upcoming(&self.calendar, 2, 2);
+                let evs = data::agenda(&self.calendar, 2, 2);
                 let mut h = 0.0;
                 if self.timer_on() { h += 18.0; }
                 h += evs.len() as f32 * 33.0;
                 if evs.is_empty() && !self.timer_on() { h += 17.0; }
                 let n = (self.timer_on() as usize + evs.len().max(if self.timer_on() { 0 } else { 1 })).max(1);
                 h += 4.0 * (n.saturating_sub(1)) as f32;
-                (420.0, (h + 28.0).max(76.0))
+                (452.0, (h + 28.0).max(76.0))
             }
             "player" => {
                 let len = self.player().map(|p| p.length).unwrap_or(0.0);
@@ -1601,6 +1688,10 @@ impl Island {
         clear_box(c, prev);
         self.hits.clear();
         let mode = self.mode(ringing, call);
+        let id = self.view_id(mode);
+        if self.view_at.0 != id {
+            self.view_at = (id, Instant::now());
+        }
         self.idle_targets(mode, cx.t);
         let (tw, th) = self.size(mode, cx);
         self.w.set(tw);
@@ -1839,7 +1930,7 @@ impl Island {
         }
     }
 
-    fn v_glance(&mut self, c: &mut Canvas, cx: &mut Ctx, _w: f32, h: f32) {
+    fn v_glance(&mut self, c: &mut Canvas, cx: &mut Ctx, w: f32, h: f32) {
         let wx = self.weather.clone();
         let cy = h / 2.0;
         let icon = data::wx_icon(wx["code"].as_i64().unwrap_or(3), wx["day"].as_i64().unwrap_or(1));
@@ -1864,8 +1955,14 @@ impl Island {
         }
         c.rrect(150.0, 14.0, 1.0, h - 28.0, 0.0, HAIR);
         let gx = 164.0;
-        let gw = 420.0 - gx - 18.0;
-        let evs = data::upcoming(&self.calendar, 2, 2);
+        // the calendar opens from this button only
+        let (bs, bx) = (30.0, w - 16.0 - 30.0);
+        let hov = self.hov(&Hit::Agenda);
+        c.rrect(bx, cy - bs / 2.0, bs, bs, bs / 2.0, if hov { FILL2 } else { FILL });
+        c.icon(cx.t, bx + bs / 2.0, cy, "calendar", 16.0, if hov { T1 } else { T2 });
+        self.hit(bx - 4.0, cy - bs / 2.0 - 4.0, bs + 8.0, bs + 8.0, Hit::Agenda);
+        let gw = bx - 12.0 - gx;
+        let evs = data::agenda(&self.calendar, 2, 2);
         let n_rows = self.timer_on() as usize + evs.len() + (evs.is_empty() && !self.timer_on()) as usize;
         let total = self.timer_on() as u8 as f32 * 18.0 + evs.len() as f32 * 33.0 + if evs.is_empty() && !self.timer_on() { 17.0 } else { 0.0 } + 4.0 * n_rows.saturating_sub(1) as f32;
         let mut y = cy - total / 2.0;
@@ -1879,8 +1976,8 @@ impl Island {
         for e in &evs {
             let t1 = crate::bar::elide(cx.t, e["title"].as_str().unwrap_or(""), &Style::ui(12.5, 600.0), gw);
             c.text(cx.t, gx, y + 8.0, &t1, &Style::ui(12.5, 600.0), T1);
-            let wh = e["where"].as_str().map(|w| format!(" · {w}")).unwrap_or_default();
-            let t2 = crate::bar::elide(cx.t, &format!("{} · {}{wh}", data::rel(e["start"].as_i64().unwrap_or(0)), data::when(e)), &Style::ui(11.0, 450.0), gw);
+            let wh = e["where"].as_str().filter(|w| !w.is_empty()).map(|w| format!(" · {w}")).unwrap_or_default();
+            let t2 = crate::bar::elide(cx.t, &format!("{} · {}{wh}", data::rel(e["start"].as_i64().unwrap_or(0)), if e["holiday"].as_bool().unwrap_or(false) { "święto".to_string() } else { data::when(e) }), &Style::ui(11.0, 450.0), gw);
             c.text(cx.t, gx, y + 24.0, &t2, &Style::ui(11.0, 450.0), T3);
             y += 37.0;
         }
@@ -2846,4 +2943,78 @@ mod special_tests {
 // mist-comp speaks Hyprland's event socket, so configreloaded comes from either compositor
 fn comp_name() -> &'static str {
     if std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default() == "mist" { "mist-comp" } else { "Hyprland" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const L: u32 = 0x110;
+
+    fn settle(i: &mut Island, mode: &'static str) {
+        i.view_at = (i.view_id(mode), Instant::now() - Duration::from_secs(1));
+    }
+
+    #[test]
+    fn idle_click_opens_card_second_closes() {
+        let mut i = Island::new();
+        i.press(L, None, "idle");
+        assert!(i.release(L, &None, "idle"));
+        assert_eq!(i.tap("idle"), Tap::Changed);
+        assert_eq!(i.mode(false, false), "glance");
+        settle(&mut i, "glance");
+        i.press(L, None, "glance");
+        assert!(i.release(L, &None, "glance"));
+        i.tap("glance");
+        assert_eq!(i.mode(false, false), "idle");
+    }
+
+    #[test]
+    fn calendar_button_ignores_a_click_aimed_at_the_pill() {
+        let mut i = Island::new();
+        i.expanded = true;
+        let b = Some(Hit::Agenda);
+        // the glance opened under the pointer this instant
+        i.press(L, b.clone(), "glance");
+        assert!(!i.release(L, &b, "glance"));
+        settle(&mut i, "glance");
+        i.press(L, b.clone(), "glance");
+        assert!(i.release(L, &b, "glance"));
+    }
+
+    #[test]
+    fn not_a_click() {
+        let mut i = Island::new();
+        // no press here, another button, let go elsewhere, the view changed in between
+        assert!(!i.release(L, &None, "idle"));
+        i.press(L, None, "idle");
+        assert!(!i.release(L + 1, &None, "idle"));
+        i.press(L, Some(Hit::Music), "idle");
+        assert!(!i.release(L, &None, "idle"));
+        i.press(L, None, "idle");
+        i.ev = Some(info("x", 2, 1000, "check", T1, "x", ""));
+        assert!(!i.release(L, &None, "info"));
+    }
+
+    #[test]
+    fn buttons_work_in_a_fresh_view() {
+        let mut i = Island::new();
+        let b = Some(Hit::CallAnswer);
+        i.press(L, b.clone(), "call");
+        assert!(i.release(L, &b, "call"));
+    }
+
+    #[test]
+    fn passing_pointer_does_not_open() {
+        let mut i = Island::new();
+        i.set_hover(true, "idle");
+        let past = Some(Instant::now() - Duration::from_millis(1));
+        i.open_at = past;
+        i.hover_move(200.0, 10.0);
+        i.tick(false, false);
+        assert!(!i.expanded);
+        i.open_at = past;
+        i.hover_move(202.0, 10.0);
+        i.tick(false, false);
+        assert!(i.expanded);
+    }
 }

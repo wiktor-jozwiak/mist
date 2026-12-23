@@ -96,7 +96,7 @@ impl Model {
         // hourly sums are per hour, the reading's precipitation per quarter
         let o = serde_json::json!({
             "code": h["code"], "wind": h["wind"], "gust": h["gust"], "temp": h["temp"], "hum": h["hum"], "cloud": h["cloud"], "vis": h["vis"],
-            "precip": f(h, "pr", 0.0) / 4.0, "snow": f(h, "sn", 0.0) / 4.0, "windDir": h["dir"], "snowDepth": h["depth"],
+            "liquid": f(h, "liquid", 0.0) / 4.0, "precip": f(h, "pr", 0.0) / 4.0, "snow": f(h, "sn", 0.0) / 4.0, "windDir": h["dir"], "snowDepth": h["depth"],
             "lat": wx["lat"], "lon": wx["lon"], "kp": wx["kp"],
         });
         Self::make(&o, &wx["hourly"], astro_ms)
@@ -120,9 +120,10 @@ impl Model {
         let heavy = code == 65 || code == 67 || code == 82 || code >= 95;
         let freezing = matches!(code, 56 | 57 | 66 | 67);
         let rime = code == 48;
-        let sleet = (precip > 0.0 || code_wet || code_snow) && temp > -1.0 && temp < 2.5 && !freezing && code < 95;
-        let snowing = snow_now > 0.0 || (code_snow && precip <= 0.0) || sleet;
-        let raining = (!snowing || sleet) && (precip > 0.0 || code_wet || sleet);
+        // Total precipitation already includes snow. Temperature alone cannot identify sleet.
+        let snowing = code_snow || (snow_now > 0.0 && !freezing);
+        let raining = code_wet || f(wx, "liquid", 0.0) > 0.0 || (!snowing && precip > 0.0);
+        let sleet = snowing && raining;
         let rate = if precip > 0.0 { precip * 4.0 } else if raining { if drizzle { 0.3 } else if heavy { 6.0 } else { 1.2 } } else { 0.0 };
         let cover_pct = if cover >= 0.0 { cover } else if code <= 1 { 5.0 } else if code == 2 { 40.0 } else { 90.0 };
         let rain_k = if raining { (0.3 + 0.28 * (1.0 + rate).log2()).min(1.0) * if sleet { 0.6 } else { 1.0 } } else { 0.0 };
@@ -234,6 +235,17 @@ mod tests {
     use serde_json::json;
 
     // 2026-07-15 at Mist's home coordinates, hour by hour (UTC ms)
+    #[test]
+    fn precipitation_phase() {
+        for (code, snow, liquid, rain_expected, snow_expected) in [
+            (61, 0.0, 0.1, true, false), (71, 0.0, 0.0, false, true),
+            (71, 0.1, 0.1, true, true), (66, 0.0, 0.1, true, false),
+        ] {
+            let m = Model::new(&json!({"temp":1,"code":code,"precip":0.2,"snow":snow,"liquid":liquid}), day(12.0));
+            assert_eq!((m.rain_k > 0.0, m.snow_k > 0.0), (rain_expected, snow_expected));
+        }
+    }
+
     fn day(h: f64) -> f64 {
         (1_784_073_600.0 + h * 3600.0) * 1000.0
     }

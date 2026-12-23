@@ -12,10 +12,18 @@ pub enum Req {
     Snd,
     Bt,
     Net,
+    // saved VPN / WireGuard profiles and the airplane mode flag
+    Vpn,
+    // airplane mode on / off: every radio (Wi-Fi, mobile data, Bluetooth), restored to what was on before
+    Airplane(bool),
+    // a VPN profile up / down; nmcli's message when it fails (no secret agent: a password it has to ask for)
+    VpnSet(String, bool),
     Info,
     Updates,
     // the latest Mist release on GitHub (true: skip the 12 h cache)
     MistVer(bool),
+    // install that release (scripts/update.sh); Res::MistUp reports each step
+    MistUp(MistVer),
     Mime,
     Time,
     Tzs,
@@ -39,9 +47,11 @@ pub enum Res {
     Snd(Snd),
     Bt(Bt),
     Net(Net, Vec<Wifi>),
+    Vpn(Vec<Vpn>, bool),
     Info(Vec<(String, String)>),
     Updates(Result<Vec<String>, String>, String),
     MistVer(MistVer),
+    MistUp(MistUp),
     Mime(Vec<(String, Vec<String>)>),
     Time(String, bool),
     Tzs(Vec<String>),
@@ -67,8 +77,25 @@ pub struct MistVer {
     pub url: String,
     // why the check failed ("" when it did not)
     pub err: String,
+    // how this Mist was installed (`update.sh kind`), read only when a newer release is out
+    pub how: String,
+}
+// the update started from Settings
+#[derive(Clone, Default, Debug, PartialEq)]
+pub enum MistUp {
+    #[default]
+    Idle,
+    // the step update.sh is at: download, verify, install; "terminal" for a build in a terminal window
+    Busy(String),
+    // installed, the old binaries still run
+    Done,
+    Fail(String),
 }
 impl MistVer {
+    // update.sh can do it without the user's own git work
+    pub fn can_update(&self) -> bool {
+        matches!(self.how.as_str(), "release" | "git" | "arch")
+    }
     pub fn outdated(&self) -> bool {
         !self.latest.is_empty() && ver_tuple(&self.latest) > ver_tuple(&self.cur)
     }
@@ -81,12 +108,74 @@ pub fn ver_tuple(v: &str) -> Vec<u64> {
 
 pub const MIST_REPO: &str = "wiktor-jozwiak/mist";
 
+fn update_sh(args: &[&str]) -> Command {
+    let mut c = Command::new("sh");
+    c.arg(crate::paths::mist_path("scripts/update.sh")).args(args);
+    if let Some(d) = std::path::Path::new(&bin()).parent() {
+        c.env("MIST_BIN_DIR", d);
+    }
+    c
+}
+
+// runs the update to its end; `step` hears each stage. A release install runs here, a build in a terminal
+// (makepkg asks for the sudo password, cargo takes minutes). The script outlives a closed window.
+fn mist_update(v: &MistVer, step: impl Fn(MistUp)) -> MistUp {
+    use std::io::{BufRead, Read};
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    if v.how != "release" {
+        step(MistUp::Busy("terminal".into()));
+        // a terminal's exit code says little: the script leaves "ok" here when it got to the end
+        let mark = format!("{}/mist-update-{}", std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into()), std::process::id());
+        let _ = std::fs::remove_file(&mark);
+        let script = update_sh(&["install", &v.latest]);
+        let mut c = Command::new("kitty");
+        c.args(["-e", "sh", "-c", "sh \"$0\" install \"$1\" || { echo; read -p 'Enter: zamknij' x; }"]);
+        c.arg(crate::paths::mist_path("scripts/update.sh")).arg(&v.latest);
+        c.envs(script.get_envs().filter_map(|(k, x)| Some((k, x?)))).env("MIST_UPDATE_RESULT", &mark);
+        let r = c.process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let ok = std::fs::read_to_string(&mark).is_ok_and(|s| s.trim() == "ok");
+        let _ = std::fs::remove_file(&mark);
+        return match r {
+            Err(e) => MistUp::Fail(format!("kitty: {e}")),
+            Ok(_) if ok => MistUp::Done,
+            Ok(_) => MistUp::Fail("Przerwano w terminalu".into()),
+        };
+    }
+    step(MistUp::Busy("download".into()));
+    let mut ch = match update_sh(&["install", &v.latest]).process_group(0).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+        Ok(c) => c,
+        Err(e) => return MistUp::Fail(e.to_string()),
+    };
+    for l in ch.stdout.take().into_iter().flat_map(|o| std::io::BufReader::new(o).lines()).map_while(Result::ok) {
+        if matches!(l.as_str(), "verify" | "install") {
+            step(MistUp::Busy(l));
+        }
+    }
+    let mut err = String::new();
+    if let Some(mut e) = ch.stderr.take() {
+        let _ = e.read_to_string(&mut err);
+    }
+    match ch.wait() {
+        Ok(s) if s.success() => MistUp::Done,
+        _ => MistUp::Fail(err.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("update.sh").to_string()),
+    }
+}
+
 pub fn mist_release(force: bool) -> MistVer {
+    let mut v = latest_release(force);
+    if v.outdated() {
+        v.how = update_sh(&["kind"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    }
+    v
+}
+
+fn latest_release(force: bool) -> MistVer {
     let cur = env!("CARGO_PKG_VERSION").to_string();
     // test hook: MIST_LATEST=0.9.0 pretends that is the newest release (no network)
     if let Ok(l) = std::env::var("MIST_LATEST") {
         let latest = l.trim_start_matches('v').to_string();
-        return MistVer { url: format!("https://github.com/{MIST_REPO}/releases/tag/v{latest}"), cur, latest, err: String::new() };
+        return MistVer { url: format!("https://github.com/{MIST_REPO}/releases/tag/v{latest}"), cur, latest, ..Default::default() };
     }
     let cache = format!("{}/.cache/mist/release.json", home());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -96,6 +185,7 @@ pub fn mist_release(force: bool) -> MistVer {
         latest: v["tag"].as_str().unwrap_or("").trim_start_matches('v').to_string(),
         url: v["url"].as_str().unwrap_or("").to_string(),
         err,
+        how: String::new(),
     };
     if !force && now.saturating_sub(old["checked"].as_u64().unwrap_or(0)) < 12 * 3600 && old["tag"].is_string() {
         return from(&old, String::new());
@@ -177,6 +267,27 @@ fn worker(rx: Receiver<Req>, out: Out) {
                 Req::Snd => "snd",
                 Req::Bt => "bt",
                 Req::Net => "net",
+                Req::Vpn => "vpn",
+                Req::VpnSet(name, on) => {
+                    // its own thread: a tunnel that takes long (or never answers) must not stall the other pages
+                    let (out, bus) = (out.clone(), bus.clone());
+                    let _ = std::thread::Builder::new().name("vpn".into()).spawn(move || {
+                        let o = Command::new("nmcli").args(["--wait", "20", "connection", if on { "up" } else { "down" }, "id", &name]).output();
+                        let e = match o {
+                            Ok(o) if o.status.success() => String::new(),
+                            Ok(o) => String::from_utf8_lossy(&o.stderr).lines().find(|l| !l.trim().is_empty()).unwrap_or("nmcli").trim_start_matches("Error: ").to_string(),
+                            Err(e) => e.to_string(),
+                        };
+                        let _ = out(Box::new(Res::WifiErr(e)));
+                        let bt_on = bus.as_ref().map(|c| crate::control::bt_state(c).on).unwrap_or(false);
+                        let _ = out(Box::new(Res::Vpn(vpn_list(), airplane_active(bt_on))));
+                    });
+                    continue;
+                }
+                Req::Airplane(on) => {
+                    airplane_set(bus.as_ref(), on);
+                    "vpn"
+                }
                 Req::Info => "info",
                 Req::Updates => "updates",
                 Req::MistVer(force) => {
@@ -185,6 +296,17 @@ fn worker(rx: Receiver<Req>, out: Out) {
                     } else {
                         "mistver"
                     }
+                }
+                Req::MistUp(v) => {
+                    // its own thread: a download or a build must not stall the other pages
+                    let out = out.clone();
+                    let _ = std::thread::Builder::new().name("mist-update".into()).spawn(move || {
+                        let r = mist_update(&v, |s| {
+                            let _ = out(Box::new(Res::MistUp(s)));
+                        });
+                        let _ = out(Box::new(Res::MistUp(r)));
+                    });
+                    continue;
                 }
                 Req::Mime => "mime",
                 Req::Time => "time",
@@ -264,9 +386,10 @@ fn worker(rx: Receiver<Req>, out: Out) {
                     if let Some(c) = bus.clone() {
                         let out = out.clone();
                         let _ = std::thread::Builder::new().name("bt-pair".into()).spawn(move || {
-                            let _ = c.call_method(Some("org.bluez"), path.as_str(), Some("org.freedesktop.DBus.Properties"), "Set", &("org.bluez.Device1", "Trusted", zbus::zvariant::Value::from(true)));
-                            let _ = c.call_method(Some("org.bluez"), path.as_str(), Some("org.bluez.Device1"), "Pair", &());
-                            let _ = c.call_method(Some("org.bluez"), path.as_str(), Some("org.bluez.Device1"), "Connect", &());
+                            if c.call_method(Some("org.bluez"), path.as_str(), Some("org.bluez.Device1"), "Pair", &()).is_ok() {
+                                let _ = c.call_method(Some("org.bluez"), path.as_str(), Some("org.freedesktop.DBus.Properties"), "Set", &("org.bluez.Device1", "Trusted", zbus::zvariant::Value::from(true)));
+                                let _ = c.call_method(Some("org.bluez"), path.as_str(), Some("org.bluez.Device1"), "Connect", &());
+                            }
                             let _ = out(Box::new(Res::BtDone));
                             let _ = out(Box::new(Res::Bt(crate::control::bt_state(&c))));
                         });
@@ -286,6 +409,10 @@ fn worker(rx: Receiver<Req>, out: Out) {
                 "snd" => send(Res::Snd(crate::control::snd_state())),
                 "bt" => bus.as_ref().map(|c| send(Res::Bt(crate::control::bt_state(c)))).unwrap_or(true),
                 "net" => send(Res::Net(crate::control::net_state(), wifi_list())),
+                "vpn" => {
+                    let bt_on = bus.as_ref().map(|c| crate::control::bt_state(c).on).unwrap_or(false);
+                    send(Res::Vpn(vpn_list(), airplane_active(bt_on)))
+                }
                 "info" => send(Res::Info(info())),
                 "updates" => {
                     let o = Command::new("checkupdates").output();
@@ -323,6 +450,101 @@ fn worker(rx: Receiver<Req>, out: Out) {
     if let (Some(c), Some(a)) = (&bus, bus.as_ref().and_then(crate::control::bt_adapter)) {
         let _ = c.call_method(Some("org.bluez"), a.as_str(), Some("org.bluez.Adapter1"), "StopDiscovery", &());
     }
+}
+
+// monitors mist-comp has turned off ("NAME off" lines of its `output` command)
+pub fn outputs_off() -> Vec<String> {
+    comp_ipc("output").unwrap_or_default().lines().filter_map(|l| l.strip_suffix(" off").map(String::from)).collect()
+}
+
+// A saved VPN or WireGuard profile of NetworkManager.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Vpn {
+    pub name: String,
+    pub kind: String,
+    pub on: bool,
+}
+
+#[cfg(test)]
+mod net_tests {
+    use super::*;
+
+    #[test]
+    fn vpns_from_nmcli_lines() {
+        let all = "Połączenie przewodowe 1:802-3-ethernet\nwork\\:office:vpn\nhome-wg:wireguard\ndocker0:bridge\n";
+        let active = "Połączenie przewodowe 1:802-3-ethernet\nhome-wg:wireguard\n";
+        let v = parse_vpns(all, active);
+        assert_eq!(v, vec![Vpn { name: "work:office".into(), kind: "vpn".into(), on: false }, Vpn { name: "home-wg".into(), kind: "wireguard".into(), on: true }]);
+        assert!(parse_vpns("", "").is_empty());
+    }
+
+    #[test]
+    fn airplane_flag_roundtrip() {
+        assert_eq!(airplane_parse(&airplane_json(true, false)), (true, false));
+        assert_eq!(airplane_parse(&airplane_json(false, true)), (false, true));
+        // a missing or broken file brings everything back
+        assert_eq!(airplane_parse(""), (true, true));
+    }
+}
+
+// `nmcli -t -f NAME,TYPE connection show [--active]` lines: the VPN and WireGuard profiles, the active ones marked
+pub(crate) fn parse_vpns(all: &str, active: &str) -> Vec<Vpn> {
+    let split = |l: &str| l.rsplit_once(':').map(|(n, t)| (n.replace("\\:", ":"), t.to_string()));
+    let on: Vec<String> = active.lines().filter_map(split).filter(|(_, t)| t == "vpn" || t == "wireguard").map(|(n, _)| n).collect();
+    all.lines().filter_map(split).filter(|(_, t)| t == "vpn" || t == "wireguard").map(|(name, kind)| Vpn { on: on.contains(&name), name, kind }).collect()
+}
+
+pub(crate) fn vpn_list() -> Vec<Vpn> {
+    parse_vpns(&sh("nmcli -t -f NAME,TYPE connection show"), &sh("nmcli -t -f NAME,TYPE connection show --active"))
+}
+
+// every radio off, or back to what was on; `bus` is the system bus (BlueZ)
+pub(crate) fn airplane_set(bus: Option<&zbus::blocking::Connection>, on: bool) {
+    let bt_on = bus.map(|c| crate::control::bt_state(c).on).unwrap_or(false);
+    let power = |on: bool| {
+        if let (Some(c), Some(a)) = (bus, bus.and_then(crate::control::bt_adapter)) {
+            let _ = c.call_method(Some("org.bluez"), a.as_str(), Some("org.freedesktop.DBus.Properties"), "Set", &("org.bluez.Adapter1", "Powered", zbus::zvariant::Value::from(on)));
+        }
+    };
+    if on {
+        // what was on is remembered once: a second "on" must not overwrite it with "all off"
+        if !airplane_flag() {
+            let wifi = sh("nmcli radio wifi").trim() == "enabled";
+            let _ = std::fs::create_dir_all(format!("{}/.local/state/mist", home()));
+            write_atomic(&airplane_path(), &airplane_json(wifi, bt_on));
+        }
+        let _ = Command::new("nmcli").args(["radio", "all", "off"]).status();
+        power(false);
+    } else {
+        let (wifi, bt) = std::fs::read_to_string(airplane_path()).map(|s| airplane_parse(&s)).unwrap_or((true, true));
+        if wifi {
+            let _ = Command::new("nmcli").args(["radio", "all", "on"]).status();
+        }
+        if bt {
+            power(true);
+        }
+        let _ = std::fs::remove_file(airplane_path());
+    }
+}
+// switched on here and not switched off since (no commands run: cheap enough for a panel opening)
+pub(crate) fn airplane_flag() -> bool {
+    std::path::Path::new(&airplane_path()).exists()
+}
+
+// Airplane mode: ~/.local/state/mist/airplane.json {"wifi": bool, "bt": bool} remembers what was on before.
+fn airplane_path() -> String {
+    format!("{}/.local/state/mist/airplane.json", home())
+}
+pub(crate) fn airplane_json(wifi: bool, bt: bool) -> String {
+    format!("{{\"wifi\": {wifi}, \"bt\": {bt}}}\n")
+}
+pub(crate) fn airplane_parse(s: &str) -> (bool, bool) {
+    let v: Value = serde_json::from_str(s).unwrap_or(Value::Null);
+    (v["wifi"].as_bool().unwrap_or(true), v["bt"].as_bool().unwrap_or(true))
+}
+// on while the flag file is there and nothing was switched back on by hand (Wi-Fi, Bluetooth)
+pub(crate) fn airplane_active(bt_on: bool) -> bool {
+    std::path::Path::new(&airplane_path()).exists() && sh("nmcli radio wifi").trim() != "enabled" && !bt_on
 }
 
 pub(crate) fn wifi_list() -> Vec<Wifi> {
@@ -469,7 +691,8 @@ pub fn patch_json(name: &str, patch: Value) -> Value {
 }
 
 pub fn bin() -> String {
-    std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| "mist-ui-bin".into())
+    // after an update the running file is unlinked ("... (deleted)"): the new one has its path
+    std::env::current_exe().map(|p| p.to_string_lossy().trim_end_matches(" (deleted)").to_string()).unwrap_or_else(|_| "mist-ui-bin".into())
 }
 // a command for the running shell: `mist-ui-bin msg <target> <func> [args]`
 pub fn shell_msg(args: &[&str]) {
@@ -517,7 +740,7 @@ pub fn comp_ipc_wait(line: &str, secs: u64) -> Option<String> {
 // comp.conf: the flags this app sets. When the file is new it gets every one of them with the default's value
 // (a user comp.conf replaces the defaults' plain flags, binds and autostart still come from the defaults).
 pub const COMP_DEFAULT: &str = include_str!("../../../assets/comp-default.conf");
-const COMP_KEYS: [&str; 7] = ["keyboard", "numlock", "pointer", "swipe", "middle_click_paste", "vrr", "swallow"];
+const COMP_KEYS: [&str; 10] = ["keyboard", "numlock", "cursor_size", "animations", "sticky_keys", "pointer", "swipe", "middle_click_paste", "vrr", "swallow"];
 
 fn directive<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     // a key of two words (`corner tl`) matches lines starting with both
@@ -637,6 +860,9 @@ mod tests {
         assert!(!v("0.4.0").outdated());
         assert!(!v("0.3.9").outdated());
         assert!(!v("").outdated()); // unknown: no banner
+        let how = |h: &str| MistVer { how: h.into(), ..v("0.5.0") }.can_update();
+        assert!(how("release") && how("git") && how("arch"));
+        assert!(!how("git-dirty") && !how("other") && !how("")); // no update.sh: the release page only
     }
 
     #[test]

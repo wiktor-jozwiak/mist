@@ -1,7 +1,7 @@
 // mist-wall: everything Mist draws on the GPU, in one process (the only one with a GL context: ~160 MB on
 // NVIDIA). Started (and restarted) by mist-ui, one instance (flock).
 //  - the wallpaper of every monitor (was LiveWallpaper.qml + LiveWall.qml): ~/.config/mist/wallpaper.json
-//    {"live": id | "", "image", "tempo", "music"}. A live scene: shaders/live|fx|toon.frag (GLSL 150 in
+//    {"live": id | "", "image", "tempo", "music"}. A live scene: shaders/live|fx|toon|scenic.frag (GLSL 150 in
 //    shaders/glsl, made from the .qsb Qt used), presets from native/assets/live-presets.js; 30 fps (24 for calm scenes), at the
 //    preset's render scale `res`, 5 behind windows (only their
 //    blur shows it), paused under a fullscreen window or while the wallpaper gallery covers the monitor; the
@@ -447,12 +447,24 @@ fn decode_photo(path: &str, w: i32, h: i32) -> Vec<u8> {
     }
 }
 
+// `int m = int(_1920.mode + 0.5);` -> `int m = 3;`
+fn fix_mode(src: &str, mode: &str) -> String {
+    let Some(e) = src.find(".mode + 0.5)") else { return src.to_string() };
+    let Some(s) = src[..e].rfind("int(") else { return src.to_string() };
+    format!("{}{mode}{}", &src[..s], &src[e + ".mode + 0.5)".len()..])
+}
+
 impl App {
     fn gl(&self) -> &glow::Context {
         self.gl.as_ref().unwrap()
     }
     fn compile(&self, name: &str) -> Option<Prog> {
-        let src = shader_src(name)?;
+        // "toon#3": the shader with its mode fixed, so the driver compiles one scene, not all of them
+        // (toon: 0.7 s, not 7.8 s)
+        let src = match name.split_once('#') {
+            Some((file, mode)) => fix_mode(&shader_src(file)?, mode),
+            None => shader_src(name)?,
+        };
         // the uniform block instance name SPIRV-Cross picked ("uniform buf _339;") and its fields
         let inst = src.lines().find_map(|l| l.trim().strip_prefix("uniform buf ").map(|r| r.trim_end_matches(';').trim().to_string())).unwrap_or_default();
         let mut names: Vec<(String, String)> = Vec::new();
@@ -531,6 +543,11 @@ impl App {
     }
     // use a program and set its uniforms (1, 2 or 4 floats; 16 = a matrix)
     fn run(&mut self, name: &str, u: &[(&str, &[f32])], samplers: &[(&str, glow::Texture)], flip: bool) {
+        let key = match u.iter().find(|(k, _)| *k == "mode") {
+            Some((_, m)) if matches!(name, "live" | "fx" | "toon" | "scenic" | "vivid") => format!("{name}#{}", (m[0] + 0.5) as i32),
+            _ => name.to_string(),
+        };
+        let name = key.as_str();
         self.ensure_prog(name);
         let Some(Some(p)) = self.progs.get(name) else { return };
         let prog = p.prog;
@@ -646,20 +663,28 @@ impl App {
         let lat = wx["lat"].as_f64().unwrap_or(51.48);
         let lon = wx["lon"].as_f64().unwrap_or(0.0);
         let auto = p["auto"].as_bool().unwrap_or(false);
-        let now_min = (now_ms() / 60000.0).floor() * 60000.0; // Data.now ticks per minute
+        // Data.now ticks per minute; MIST_WALL_NOW=ms: the sun and moon of that moment (checks)
+        let now = std::env::var("MIST_WALL_NOW").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or_else(now_ms);
+        let now_min = (now / 60000.0).floor() * 60000.0;
         let code = wx["code"].as_i64().unwrap_or(3);
         let cloud = ((wx["cloud"].as_f64().unwrap_or(if code >= 3 { 90.0 } else { 20.0 })) / 100.0).clamp(0.0, 1.0) as f32;
         let wet = wx["precip"].as_f64().unwrap_or(0.0) > 0.0 || code >= 51;
+        // above the clouds the sky is always clear
+        let (cloud, wet) = if p["shader"].as_str() == Some("scenic") && !p["weather"].as_bool().unwrap_or(false) { (0.0, false) } else { (cloud, wet) };
         let sun_p = if auto { Some(astro::sun(now_min, lat, lon)) } else { None };
+        let mut shader = match p["shader"].as_str() { Some("toon") => "toon", Some("fx") => "fx", Some("scenic") => "scenic", Some("vivid") => "vivid", _ => "live" };
         let mut mode = p["mode"].as_f64().unwrap_or(0.0) as i64;
         if p["weather"].as_bool().unwrap_or(false) {
-            mode = if (71..=77).contains(&code) || code == 85 || code == 86 { 16 } else if wet { 8 } else if code == 45 || code == 48 { 20 } else if sun_p.map(|s| s.alt < -6.0).unwrap_or(false) && cloud < 0.5 { 11 } else { 14 };
+            // snow, rain on the glass, forest in the mist, a clear night, else the mountains
+            (shader, mode) = if (71..=77).contains(&code) || code == 85 || code == 86 { ("scenic", 7) } else if wet { ("scenic", 6) } else if code == 45 || code == 48 { ("scenic", 5) } else if sun_p.map(|s| s.alt < -6.0).unwrap_or(false) && cloud < 0.5 { ("scenic", 0) } else { ("live", 14) };
         }
-        let moon_p = if auto && (mode == 5 || mode == 14) { Some(astro::moon(now_min, lat, lon)) } else { None };
+        // scenes that draw the real sun or moon
+        let sky = match shader { "live" => mode == 5 || mode == 14, "scenic" => mode == 13, _ => false };
+        let moon_p = if auto && sky { Some(astro::moon(now_min, lat, lon)) } else { None };
         let (cols, stars) = match (auto, sun_p) {
             (true, Some(s)) => {
                 let (c, st) = presets::day(s.alt, cloud, wet);
-                (c, st * if mode == 5 || mode == 14 { 0.8 } else { 0.5 })
+                (c, st * if sky { 0.8 } else { 0.5 })
             }
             _ => {
                 let c = p["c"].as_array();
@@ -674,7 +699,7 @@ impl App {
         };
         let place = |az: f64, alt: f64, strength: f32| -> [f32; 4] { [(0.5 + (az - 180.0) / 140.0).clamp(0.08, 0.92) as f32, (0.64 - alt.max(-5.0) / 60.0 * 0.6) as f32, 0.026, strength] };
         let none = [0.5f32, 2.0, 0.02, 0.0];
-        let sun_v = if mode != 5 && mode != 14 {
+        let sun_v = if !sky {
             [0.0f32; 4]
         } else if !auto {
             p["sun"].as_array().and_then(|a| {
@@ -691,7 +716,6 @@ impl App {
                 _ => none,
             }
         };
-        let shader = match p["shader"].as_str() { Some("toon") => "toon", Some("fx") => "fx", _ => "live" };
         let wind_k = if auto { (0.8 + wx["wind"].as_f64().unwrap_or(0.0) / 25.0).min(2.2) as f32 } else { 1.0 };
         let c = |i: usize| [cols[i][0], cols[i][1], cols[i][2], 1.0];
         LiveUniforms {
@@ -924,7 +948,7 @@ impl App {
             env2: [gsnow, m.firefly_k as f32, m.mote_k as f32, sky::HOR as f32],
             env3: [m.halo_k as f32, mist, m.curtain_k as f32, m.glass_snow_k as f32],
             env4: [m.blizzard_k as f32, m.glaze_k as f32, m.gale_k as f32, m.diamond_k as f32],
-            env5: [self.sky.fxk, 0.0, 0.0, 0.0],
+            env5: [self.sky.fxk, (m.sun.az < 180.0) as u8 as f32, m.temp as f32, m.wind as f32],
         };
         let tex = self.sky.fbo.unwrap().1;
         unsafe {
@@ -1422,6 +1446,8 @@ impl App {
         let mtime = |p: &str| std::fs::metadata(p).and_then(|m| m.modified()).ok();
         let src_m = mtime(&presets::path());
         let (tw, th) = (presets::THUMB_W, presets::THUMB_H);
+        // scenes are drawn this many times larger and averaged down: stars and edges stay smooth
+        const SS: i32 = 4;
         let fresh = |thumb: &str, src: Option<std::time::SystemTime>, max_age: Option<u64>| -> bool {
             let Some(t) = mtime(thumb) else { return false };
             if src.map(|s| s > t).unwrap_or(false) {
@@ -1447,26 +1473,36 @@ impl App {
                 let fb = gl.create_framebuffer().unwrap();
                 let rb = gl.create_renderbuffer().unwrap();
                 gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rb));
-                gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, tw, th);
+                gl.renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, tw * SS, th * SS);
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fb));
                 gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(rb));
                 let vao = self.vao;
                 for p in &live {
                     let gl = self.gl.as_ref().unwrap();
                     gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fb));
-                    gl.viewport(0, 0, tw, th);
+                    gl.viewport(0, 0, tw * SS, th * SS);
                     gl.bind_vertex_array(vao);
                     gl.disable(glow::BLEND);
                     // a moment into the scene (t = 0 is often still empty)
-                    let u = self.uniforms_of(p, tw as f32, th as f32, 40.0);
+                    let u = self.uniforms_of(p, (tw * SS) as f32, (th * SS) as f32, 40.0);
                     self.run(u.shader, &u.as_slice(), &[], false);
-                    let mut px = vec![0u8; (tw * th * 4) as usize];
-                    self.gl().read_pixels(0, 0, tw, th, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut px)));
+                    let mut px = vec![0u8; (tw * th * SS * SS * 4) as usize];
+                    self.gl().read_pixels(0, 0, tw * SS, th * SS, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut px)));
                     // GL rows go bottom-up; opaque
-                    let mut out = Vec::with_capacity(px.len());
+                    let mut out = Vec::with_capacity((tw * th * 4) as usize);
                     for y in (0..th).rev() {
-                        for q in px[(y * tw * 4) as usize..((y + 1) * tw * 4) as usize].chunks_exact(4) {
-                            out.extend_from_slice(&[q[0], q[1], q[2], 255]);
+                        for x in 0..tw {
+                            let mut sum = [0u32; 3];
+                            for j in 0..SS {
+                                for i in 0..SS {
+                                    let o = (((y * SS + j) * tw * SS + x * SS + i) * 4) as usize;
+                                    for (s, v) in sum.iter_mut().zip(&px[o..o + 3]) {
+                                        *s += *v as u32;
+                                    }
+                                }
+                            }
+                            let n = (SS * SS) as u32;
+                            out.extend_from_slice(&[(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8, 255]);
                         }
                     }
                     save(presets::thumb_path(&format!("live:{}", p["id"].as_str().unwrap_or(""))), out);
@@ -1672,7 +1708,18 @@ fn main() {
     let attrs = [khronos_egl::RED_SIZE, 8, khronos_egl::GREEN_SIZE, 8, khronos_egl::BLUE_SIZE, 8, khronos_egl::ALPHA_SIZE, 8, khronos_egl::SURFACE_TYPE, khronos_egl::WINDOW_BIT, khronos_egl::RENDERABLE_TYPE, khronos_egl::OPENGL_BIT, khronos_egl::NONE];
     let config = egl.choose_first_config(display, &attrs).ok().flatten().unwrap_or_else(|| no_gl("config"));
     let cattrs = [khronos_egl::CONTEXT_MAJOR_VERSION, 3, khronos_egl::CONTEXT_MINOR_VERSION, 3, khronos_egl::CONTEXT_OPENGL_PROFILE_MASK, khronos_egl::CONTEXT_OPENGL_CORE_PROFILE_BIT, khronos_egl::NONE];
-    let ctx = egl.create_context(display, config, None, &cattrs).unwrap_or_else(|_| no_gl("context"));
+    // low priority: a wallpaper frame (up to 10 ms at the clocks the GPU idles at) must not hold up the
+    // compositor's or a window's; the default where the driver has no priorities or refuses
+    let low = egl.query_string(Some(display), khronos_egl::EXTENSIONS).is_ok_and(|e| e.to_string_lossy().contains("EGL_IMG_context_priority"));
+    const PRIORITY_LEVEL: i32 = 0x3100; // EGL_CONTEXT_PRIORITY_LEVEL_IMG
+    const PRIORITY_LOW: i32 = 0x3103; // EGL_CONTEXT_PRIORITY_LOW_IMG
+    let mut lattrs = cattrs[..cattrs.len() - 1].to_vec();
+    lattrs.extend([PRIORITY_LEVEL, PRIORITY_LOW, khronos_egl::NONE]);
+    let ctx = low.then(|| egl.create_context(display, config, None, &lattrs).ok()).flatten();
+    let ctx = ctx.unwrap_or_else(|| egl.create_context(display, config, None, &cattrs).unwrap_or_else(|_| no_gl("context")));
+    if std::env::var_os("MIST_WALL_BENCH").is_some() {
+        eprintln!("mist-wall: context priority {:#x} (0x3103 low, 0x3102 default)", egl.query_context(display, ctx, PRIORITY_LEVEL).unwrap_or(0));
+    }
     let (photo_tx, photo_rx) = std::sync::mpsc::channel();
     let (prev_tx, prev_rx) = std::sync::mpsc::channel();
     let sm = |d: f32, s: bool| Smooth::new(0.0, d, s);
@@ -1803,7 +1850,8 @@ fn main() {
             if let Some(n) = std::env::var("MIST_WALL_BENCH").ok().and_then(|n| n.parse::<u32>().ok()) {
                 app.gl().finish();
                 let t0 = Instant::now();
-                for _ in 0..n {
+                let paced = std::env::var("MIST_WALL_BENCH_FPS").ok().and_then(|f| f.parse::<f64>().ok());
+                for _ in 0..if paced.is_some() { 0 } else { n } {
                     app.t += 1.0 / 30.0;
                     bind(&app);
                     match what.as_str() {
@@ -1813,7 +1861,27 @@ fn main() {
                     }
                 }
                 app.gl().finish();
-                eprintln!("bench {what} {w}x{h}: {:.3} ms/frame", t0.elapsed().as_secs_f64() * 1000.0 / n.max(1) as f64);
+                if paced.is_none() {
+                    eprintln!("bench {what} {w}x{h}: {:.3} ms/frame", t0.elapsed().as_secs_f64() * 1000.0 / n.max(1) as f64);
+                }
+                // MIST_WALL_BENCH_FPS=24: paced like the shell, so at the clocks the GPU idles at (flat out it
+                // boosts: 5x faster than what the desktop gets)
+                if let Some(fps) = paced {
+                    // the clocks fall some 20 s after the last load
+                    std::thread::sleep(Duration::from_secs(25));
+                    let mut ms = Vec::new();
+                    for _ in 0..n {
+                        std::thread::sleep(Duration::from_secs_f64(1.0 / fps));
+                        app.t += 1.0 / fps;
+                        bind(&app);
+                        let t0 = Instant::now();
+                        if what == "sky" { app.sky_scene(w, h) } else { app.wall_frame(w, h, true) }
+                        app.gl().finish();
+                        ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+                    }
+                    ms.sort_by(f64::total_cmp);
+                    eprintln!("paced {what}: median {:.2} ms, p95 {:.2} ms", ms[ms.len() / 2], ms[ms.len() * 95 / 100]);
+                }
             }
             // MIST_WALL_FRAMES=N [MIST_WALL_FPS=15]: N frames as <out>.000.ppm.. (the README's gifs), the scene's
             // clock moving as in the shell; the sky in real time (its particles follow the wall clock)

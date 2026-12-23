@@ -70,6 +70,8 @@ pub struct Wallpapers {
     pressed: Option<Hit>,
     last_click: (usize, std::time::Instant),
     missing: Vec<String>,
+    // thumbnails read from disk since the gallery opened (the image cache outlives it)
+    checked: std::collections::HashSet<String>,
     sent: String,
     view_w: f32,
 }
@@ -77,6 +79,7 @@ pub struct Wallpapers {
 fn cfg_path() -> String {
     format!("{}/.config/mist/wallpaper.json", std::env::var("HOME").unwrap_or_default())
 }
+const NO_PREVIEW: &str = r#"{"screen":"","key":""}"#;
 fn preview_path() -> String {
     format!("{}/mist/preview.json", std::env::var("XDG_RUNTIME_DIR").unwrap_or("/tmp".into()))
 }
@@ -85,6 +88,13 @@ fn write_atomic(path: &str, s: &str) {
     let tmp = format!("{path}.tmp");
     if std::fs::write(&tmp, s).is_ok() {
         let _ = std::fs::rename(&tmp, path);
+    }
+}
+/// At the shell's start no gallery is open. One that was when the last mist-ui was killed left its preview.json,
+/// and mist-wall kept that preview above the bar and the widgets.
+pub fn reset_preview() {
+    if std::fs::read_to_string(preview_path()).is_ok_and(|s| s != NO_PREVIEW) {
+        write_atomic(&preview_path(), NO_PREVIEW);
     }
 }
 fn nice(p: &str) -> String {
@@ -101,6 +111,18 @@ fn cat_name(c: &str) -> &'static str {
         "live" => "Żywe",
         "toon" => "Bajki",
         _ => "Zdjęcie",
+    }
+}
+
+fn mtime(p: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+// there, and for a scene not older than the presets (mist-wall draws those anew when the gallery opens)
+fn thumb_ready(p: &str) -> bool {
+    let live = std::path::Path::new(p).file_name().and_then(|f| f.to_str()).map(|f| f.starts_with("live_")).unwrap_or(false);
+    match mtime(p) {
+        Some(t) => !live || mtime(&presets::path()).map(|s| s <= t).unwrap_or(true),
+        None => false,
     }
 }
 
@@ -125,6 +147,7 @@ impl Wallpapers {
             pressed: None,
             last_click: (usize::MAX, std::time::Instant::now()),
             missing: Vec::new(),
+            checked: Default::default(),
             sent: String::new(),
             view_w: 0.0,
         };
@@ -273,7 +296,7 @@ impl Drop for Wallpapers {
     fn drop(&mut self) {
         // the gallery closed: mist-wall drops the preview
         crate::wall::GALLERY.store(false, std::sync::atomic::Ordering::Relaxed);
-        write_atomic(&preview_path(), r#"{"screen":"","key":""}"#);
+        write_atomic(&preview_path(), NO_PREVIEW);
     }
 }
 
@@ -302,7 +325,7 @@ impl Pane for Wallpapers {
     }
     // thumbnails mist-wall is still rendering
     fn slow(&mut self) -> bool {
-        if self.missing.iter().any(|p| std::path::Path::new(p).exists()) {
+        if self.missing.iter().any(|p| thumb_ready(p)) {
             self.missing.clear();
             return true;
         }
@@ -435,7 +458,14 @@ impl Pane for Wallpapers {
             let (cw, ch) = (TILE_W * scale, 124.0 * scale);
             let (x, y) = (tx + (TILE_W - cw) / 2.0, 8.0 + dy + (124.0 - ch) / 2.0);
             let thumb = presets::thumb_path(&it.key);
-            match cx.imgs.get(&thumb, TILE_W as u32, cx.icons) {
+            if !self.checked.contains(&thumb) {
+                cx.imgs.forget(&thumb);
+                if thumb_ready(&thumb) {
+                    self.checked.insert(thumb.clone());
+                }
+            }
+            let pm = if self.checked.contains(&thumb) { cx.imgs.get(&thumb, TILE_W as u32, cx.icons) } else { None };
+            match pm {
                 Some(pm) => crate::img::draw(&mut clip, &pm, x, y, cw, ch, 16.0 * scale, true, 1.0),
                 None => {
                     crate::desktop::rect(&mut clip, x, y, cw, ch, 16.0 * scale, white(0.06));

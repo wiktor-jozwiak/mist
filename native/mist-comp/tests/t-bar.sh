@@ -13,4 +13,4 @@ c motion 600 15; c button left press; c button left release; c button left press
 timeout 5 sh -c "until ./cc.sh windows | grep -q ' $X,$Y '; do sleep 0.1; done"; echo "dbl:  $(w)"
 c motion $((X + 300)) $BY; c button left press; c motion $((X + 400)) $((BY + 100)); c button left release; echo "drag: $(w)"
 c motion $((X + 139)) $((BY + 100)); c button left press; c button left release; echo "min:  $(w)"
-grep -q panicked comp.log && echo PANIC
+! grep -q panicked comp.log || { echo PANIC; exit 1; }

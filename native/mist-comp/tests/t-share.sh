@@ -17,16 +17,17 @@ run() { # name, args, keys script
   want=$4; got=$(cat $T/$1.out)
   [ "$got" = "$want" ] && echo "ok   $1: ${got:-<no answer>}" || { echo "FAIL $1: got '$got', want '$want'"; R=1; }
 }
-# the window is centred (260,120, 760x560) on the output at x 1920 (headless): first card, Share bottom right
-click() { ./cc.sh motion $1 $2 >/dev/null; ./cc.sh button left press >/dev/null; ./cc.sh button left release >/dev/null; sleep 0.3; }
+# clicks are relative to the window, wherever the compositor put it: first card, Share bottom right
+click() { at=$(./cc.sh windows | grep -o 'mist-share ws[0-9]* [0-9]*,[0-9]*' | head -1); at=${at##* }
+  ./cc.sh motion $((${at%,*} + $1)) $((${at#*,} + $2)) >/dev/null; ./cc.sh button left press >/dev/null; ./cc.sh button left release >/dev/null; sleep 0.3; }
 key() { ./cc.sh key $1 press >/dev/null; ./cc.sh key $1 release >/dev/null; sleep 0.3; }
-run click "--allow-token" 'click 2320 340; click 2836 638' '[SELECTION]r/screen:HDMI-A-1'
-run double "" 'click 2560 340; click 2560 340' '[SELECTION]/screen:DP-3'
+run click "--allow-token" 'click 140 220; click 656 518' '[SELECTION]r/screen:HDMI-A-1'
+run double "" 'click 380 220; click 380 220' '[SELECTION]/screen:DP-3'
 run keys "" 'key 15; key 106; key 28' '[SELECTION]/window:1'
 # Enter with nothing picked (two screens, none preselected) does nothing; Esc then cancels
 run empty "" 'key 28; sleep 0.8; ./cc.sh windows | grep -q mist-share || echo gone > $T/gone; key 1' ''
 [ -e $T/gone ] && { echo "FAIL empty: Enter closed the picker with nothing picked"; R=1; } || echo "ok   empty: Enter with nothing picked keeps it open"
-run esc "" 'click 2320 340; key 1' ''
+run esc "" 'click 140 220; key 1' ''
 grep -q 'panicked' comp.log && { echo "FAIL mist-comp panicked"; R=1; }
 ./unnest.sh >/dev/null 2>&1; rm -rf $T
 exit $R

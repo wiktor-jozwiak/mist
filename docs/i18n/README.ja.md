@@ -48,95 +48,90 @@ Mist はふたつのプログラムで、どちらも単独で使えます：
 
 ## ツアー
 
+### デスクトップ
+
 <div align="center">
 
 <img src="../img/island.webp" alt="Dynamic Island：通知、音量、まもなく雨、次の予定" width="100%">
 
-<sub>Dynamic Island：通知、音量、1 時間以内の雨、次の予定</sub>
+<sub>Dynamic Island：メディア、タイマー、通話、通知、音量、1 時間以内の雨、次の予定</sub>
 
-<br><br>
+</div>
 
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="../img/weather.webp" alt="雨の中の天気カードと、その背後のライブの空" width="100%"><br><sub>天気と時刻に合わせて動くライブの空の上の天気カード</sub></td>
-    <td width="50%" align="center"><img src="../img/wallpaper.webp" alt="砂丘、GLSL のライブ壁紙" width="100%"><br><sub>GLSL のライブ壁紙、写真、または現在の天気の空</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/start.webp" alt="スタート：検索欄、お気に入りのアプリ、今日のカレンダー、電話" width="100%"><br><sub>スタート：アプリ、ファイル、コマンド、今日の予定と電話</sub></td>
-    <td align="center"><img src="../img/panels/spotlight.webp" alt="128*42 に答える Spotlight" width="100%"><br><sub>Spotlight：アプリ、ファイル、コマンド、計算、単位、タイムゾーン、絵文字、ウェブ</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/files.webp" alt="Mist Files：詳細表示のフォルダー" width="100%"><br><sub>Mist Files、すべてのアプリのファイル選択ダイアログでもあります</sub></td>
-    <td align="center"><img src="../img/panels/player.webp" alt="Mist Player：動画の上のコントロール" width="100%"><br><sub>libmpv ベースの Mist Player：チャプター、トラック、ピクチャーインピクチャー</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/settings.webp" alt="設定のパーソナライズページ" width="100%"><br><sub>設定：すべての項目がひとつのウィンドウに、すぐに反映</sub></td>
-    <td align="center"><img src="../img/panels/control.webp" alt="コントロールセンター" width="100%"><br><sub>コントロールセンター：ネットワーク、Bluetooth、電話、サウンド、夜間モード</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/calendar.webp" alt="カレンダー" width="100%"><br><sub>カレンダー：月表示、予定一覧、新しい予定</sub></td>
-    <td align="center"><img src="../img/panels/emoji.webp" alt="絵文字ピッカー" width="100%"><br><sub>検索とカテゴリ付きの絵文字ピッカー</sub></td>
-  </tr>
-</table>
+- **トップバーと Dock：** アクティブなアプリ、システムトレイ、ネットワーク、Bluetooth、音声、CPU とメモリ。
+  固定アプリと実行中のアプリは拡大表示とウィンドウのライブサムネイル付き。
+- **時計とガラスのカード：** 天気、Garmin のコンディション、ランニング、音楽、カレンダー、システム、世界時計、
+  ToDo 付きメモ、太陽と月、フォトフレーム、機器のバッテリー。Garmin カードはローカルの SQLite ファイルにある
+  自分の Garmin Connect データを表示し、一度ログインするまで隠れています（[ガイド](../guides/garmin.md)）。
+- **アイランド：** ピルをクリックするとカードが開き、もう一度で閉じます。設定ファイルの誤りは行と列を添えて
+  ここに表示されます。
 
-<img src="../img/themes.webp" alt="7 つの内蔵テーマで表示したコントロールセンター" width="100%">
-
-<sub>Mist、Catppuccin、Nord、Gruvbox、Tokyo Night、Rosé Pine、Dracula、または自作の JSON ファイル。ガラス、ウィンドウ、アクセントはその場で切り替わります。</sub>
-
-<br><br>
+### 天気とライブ壁紙
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-files.svg" alt="" width="88"><br><b>Mist Files</b><br><sub>タブ、プレビュー、スマート検索、システムのファイル選択</sub></td>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-player.svg" alt="" width="88"><br><b>Mist Player</b><br><sub>libmpv、MPRIS、ピクチャーインピクチャー、安定したフレーム間隔</sub></td>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-settings.svg" alt="" width="88"><br><b>設定</b><br><sub>ディスプレイ、サウンド、ネットワーク、デスクトップ、ウィジェット、言語</sub></td>
+    <td width="50%" align="center"><img src="../img/weather.webp" alt="雨の中の天気カードと、その背後のライブの空" width="100%"><br><sub>天気カードの空は、天気と指した時刻に合わせて変わります</sub></td>
+    <td width="50%" align="center"><img src="../img/wallpaper.webp" alt="雲の上のクジラ、ライブ壁紙" width="100%"><br><sub>GLSL のライブ壁紙、写真、または現在の天気の空</sub></td>
   </tr>
 </table>
 
-<br>
+<img src="../img/wallpapers.webp" alt="9 枚のライブ壁紙：夕暮れの海、雲上の城、クジラ、キツネとオーロラ、鯉の池、桜、ブラックホール、シンセウェーブ、キノコの村" width="100%">
+
+46 のライブシーン：風景、おとぎ話、夜景。一部は実際の太陽、月、天気に連動します。コンパイルするのは表示中の
+シーンだけで、低い GPU 優先度で描くため、ウィンドウを待たせません。[天気](https://open-meteo.com)は Open-Meteo から、アカウント不要。
+
+### パネル
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="../img/panels/start.webp" alt="スタート：検索欄、お気に入りのアプリ、今日のカレンダー、電話" width="100%"><br><sub><b>スタート</b>：アプリ、ファイル、コマンド、今日の予定とスマホ</sub></td>
+    <td width="50%" align="center"><img src="../img/panels/spotlight.webp" alt="128*42 に答える Spotlight" width="100%"><br><sub><b>Spotlight</b>：アプリ、ファイル、計算、単位、タイムゾーン、絵文字、ウェブ</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../img/panels/control.webp" alt="コントロールセンター" width="100%"><br><sub><b>コントロールセンター</b>：ネットワーク、Bluetooth、スマホ、音声、ナイトライト</sub></td>
+    <td align="center"><img src="../img/panels/calendar.webp" alt="カレンダー" width="100%"><br><sub><b>カレンダー</b>：月表示、予定一覧、新規予定</sub></td>
+  </tr>
+</table>
+
+ほかにも：アプリスイッチャー、通知センター、クリップボード履歴、絵文字ピッカー、セッションメニュー、Windows 11 風の
+ウィンドウスナップ（`Super + Z`）、PAM のロック画面、画面を静止させて撮るスクリーンショット（OCR とカラーピッカー付き）。
+
+### アプリ
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="../img/panels/files.webp" alt="Mist Files：詳細表示のフォルダー" width="100%"><br><sub><b>Mist Files</b>：タブ、プレビュー、賢い検索、USB ドライブ。全アプリのファイル選択ダイアログにもなります</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/player.webp" alt="Mist Player：動画の上のコントロール" width="100%"><br><sub>libmpv ベースの <b>Mist Player</b>：チャプター、トラック、MPRIS、ピクチャーインピクチャー</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="設定のパーソナライズページ" width="100%"><br><sub><b>設定</b>：すべての項目が 1 つのウィンドウにあり、すぐに反映</sub></td>
+  </tr>
+</table>
+
+### テーマ
+
+<img src="../img/themes.webp" alt="7 つの内蔵テーマで表示した設定ウィンドウ" width="100%">
+
+Mist、Catppuccin、Nord、Gruvbox、Tokyo Night、Rosé Pine、Dracula、または自作の JSON ファイル。ガラス、ウィンドウ、アクセントはシェルでもアプリでもその場で切り替わります。
+
+<div align="center">
 
 <a href="https://youtu.be/mwisDtz0Yd0"><img src="../img/demo-poster.webp" alt="Mist demo video (40 s)" width="720"></a>
 
-<sub>40 秒のデモ。ヘッドレスの <code>mist-comp</code> セッションでデモデータを使って録画。音楽：JonasBlakewood の <i>Trap Beat</i>（Pixabay） · <a href="https://github.com/user-attachments/assets/ed8137a5-daf5-488e-8515-686aa54e6e07">MP4</a></sub>
+<sub>旧バージョンの 40 秒デモ。モニターなしの <code>mist-comp</code> セッションでデモデータを使って録画 · <a href="https://github.com/user-attachments/assets/ed8137a5-daf5-488e-8515-686aa54e6e07">MP4</a></sub>
 
 </div>
 
 ## できること
 
-**シェル**
+Mist は、ばらばらのプログラム一式を置き換えます：
 
-- **トップバー：** アクティブなアプリ、システムトレイ（StatusNotifierItem + dbusmenu）、ネットワーク、Bluetooth、
-  サウンド、CPU とメモリ、時計。
-- **Dock：** ピン留めと実行中のアプリ、拡大表示、ライブサムネイル付きのウィンドウ選択。
-- **Dynamic Island：** イコライザー付きのメディア、タイマー、通話、通知、音量、Caps Lock、設定ファイルに
-  誤りがあるときのお知らせ（行と列つき）。
-- **パネル：** スタート、Spotlight、アプリスイッチャー、コントロールセンター、通知センター、カレンダー、
-  クリップボード履歴、絵文字、セッションメニュー。検索欄は普通のテキスト欄と同じく、カーソル、矢印キー、
-  Shift と Ctrl+A での選択が使えます。
-- **スクリーンショット：** 止めた画面の上で範囲を選択、ツールバー、画面の文字認識（OCR）、カラーピッカー。
-- **ウィンドウのスナップ**（Windows 11 風）：端や角へドラッグ、緑のボタンか `Super + Z` で Snap Layouts、Snap Assist。
-- **ロック画面** は PAM で動き、時計のスタイル、ぼかし、暗さを設定できます。
-
-**デスクトップ**
-
-- **時計とガラスのカード：** 天気、Garmin のコンディション、ランニング、音楽、カレンダー、システム、世界時計、
-  ToDo 付きメモ、一日の進み具合、太陽と月、フォトフレーム、デバイスのバッテリー。Garmin のカードは自分の
-  Garmin Connect のデータをローカルの SQLite ファイルに同期して表示し、一度ログインするまでは表示されません
-  （[ガイド](../guides/garmin.md)）。
-- **天気** は [Open-Meteo](https://open-meteo.com) から、アカウント不要：1 時間ごとのグラフ、4 日間、次の 1 時間の雨、
-  太陽と月の一日。カードの空は天気と指した時刻に合わせてライブで描かれ、5 つの風景（畑、湖、山、街、海）の
-  どれかの上に広がります。
-- **壁紙：** 写真、ライブの GLSL シーン、または今の天気の空。
-- **テーマ：** Mist、Catppuccin、Nord、Gruvbox、Tokyo Night、Rosé Pine、Dracula、または自分の JSON ファイル。
-  ガラス、ウィンドウ、アクセントはシェルと Files、Player、設定でその場で切り替わります。
-
-**置き換えるもの**
-
-- **デーモン：** 通知サーバー、polkit エージェント、ロック画面、アイドルとスリープ。
-- **アプリ：** Mist Files、Mist Player、設定（ディスプレイ、サウンド、Bluetooth、ネットワーク、電源、アプリ、
-  壁紙、デスクトップとウィジェット、ロック画面、通知、言語）。
-- **電話**（KDE Connect 経由）：バッテリー、通知、パネルでの SMS と連絡先、アイランドでの着信（着信は ADB を
-  予備として使えます）。
+| これまで | Mist では |
+|---|---|
+| 通知デーモン、polkit エージェント、画面ロック、アイドルデーモン | 4 つともシェルに内蔵 |
+| ファイルマネージャー、動画プレーヤー、設定アプリ | Mist Files、Mist Player、設定 |
+| Bluetooth エージェント | PIN やコードをダイアログで扱うペアリング（キーボード、スマホ、古いヘッドセット） |
+| USB 自動マウント | USB メモリ、SD カード、ディスクを Files で：クリックでマウント、ボタンで取り出し（暗号化は未対応） |
+| スマホ連携アプリ | KDE Connect：電池、通知、SMS、連絡先、アイランドでの通話（通話は ADB も可） |
+| 手作業の更新 | 設定 > アップデートが新版を導入して検証し、失敗したら戻します（0.4.1 より後） |
 
 UI は**英語、ポーランド語、ドイツ語、スペイン語、フランス語**に対応し、`$LANG` か設定での選択に従います。
 言語は [native/assets/i18n](../../native/assets/i18n) の JSON ファイルひとつです。
@@ -162,7 +157,7 @@ Mist ははじめ、アイドル時に 428 MB と CPU 9.5 % を使う Quickshell
 <br>
 
 **シェル。** それぞれを単独で、GPU 上の新しいヘッドレス sway（RTX 4060、1080p 出力 2 つ）で、パッケージ付属の
-設定のまま実行。3 回の中央値（[bench/shells.sh](../../bench/shells.sh)）。*アイドル*：1 分間何も起きない。
+設定のまま実行。3 回の中央値、2026 年 11 月（[bench/shells.sh](../../bench/shells.sh)）。*アイドル*：1 分間何も起きない。
 *アクティブ*：2 秒ごとにワークスペース切り替え、6 秒ごとに新しいウィンドウ、10 秒ごとに通知。CPU は 1 コアに
 対する % です。
 
@@ -194,7 +189,7 @@ Hyprland と niri にはスクリプトから起動できるヘッドレスモ�
 
 ## mist-comp
 
-Mist 独自の Wayland コンポジターで、[Smithay] の上に書かれた約 14 000 行の Rust、ログイン画面付きです。同じ
+Mist 独自の Wayland コンポジターで、[Smithay] の上に書かれた約 15 000 行の Rust、ログイン画面付きです。同じ
 シェルを動かし、`hyprctl` と Mist のスクリプトがそのまま動くだけの Hyprland IPC に応答します。実験的ですが、
 Hyprland と並ぶ作者の日常のセッションです。
 
@@ -207,7 +202,7 @@ Hyprland と並ぶ作者の日常のセッションです。
 - **セッション：** logind 経由の DRM / KMS、ホットプラグ、VRR、explicit sync、XWayland、ポータル経由の画面共有、
   約 45 のプロトコル。クラッシュ後はウィンドウが元のワークスペースに戻ります。`mist-session restart` は
   ログアウトせずに新しいビルドを読み込みます。
-- **テスト：** ヘッドレスバックエンド上のネストしたテスト 66 件を、CI でソフトウェアレンダラーを使って実行。
+- **テスト：** ヘッドレスバックエンド上のネストしたテスト 80 件超を、CI でソフトウェアレンダラーを使って実行。
 
 未対応：タイル型配置、ティアリング制御、NVIDIA での検証済みダイレクトスキャンアウト。設定は
 [docs/CONFIG.md](../CONFIG.md#compconf-outputs-mist-comp-only)。`mist-comp migrate` で Hyprland の設定を変換できます。
@@ -235,6 +230,8 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 ビルド済みバイナリは各[リリース](https://github.com/wiktor-jozwiak/mist/releases)に添付されています。
 
+更新：設定 > アップデート、または `scripts/update.sh install <version>`（0.4.1 より後）。ローカル変更のあるチェックアウトには触れません。
+
 <details>
 <summary>依存関係</summary>
 
@@ -244,8 +241,7 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 `libseat`、`libdrm`、`systemd-libs`。
 
 **実行時：** `pipewire-pulse`、`wireplumber`、`networkmanager`、`wl-clipboard`、`grim`、`slurp`、`polkit`、
-`noto-fonts`、`noto-fonts-emoji`。任意：`ddcutil`（モニターの明るさ）、`kdeconnect` または `android-tools`
-（電話）。それぞれが有効にする機能：[docs/CONFIG.md](../CONFIG.md#optional-integrations)。
+`noto-fonts`、`noto-fonts-emoji`。任意：`ddcutil`（モニターの明るさ）、`kdeconnect` または `android-tools` （スマホ）、`bluez` と `bluez-utils`（Bluetooth）、`udisks2`（USB ドライブ）。それぞれが有効にする機能：[docs/CONFIG.md](../CONFIG.md#optional-integrations)。
 
 **フォント：** UI は SF Pro を前提に描かれていますが、Mist には同梱できません。ない場合は Inter、次に
 Noto Sans を使います。
@@ -292,11 +288,11 @@ cd native && cargo build --release && cargo test --release
 
 どの画面もオフスクリーンで描画できるので、動いているセッションに触れずに変更を確認できます：
 `mist-ui-bin --pane-png spotlight 1920 1080 out.png`、`mist-ui-bin --desk-png dir`、
-`mist-wall-bin --png out.ppm dunes 1920 1080`。`native/mist-comp/tests/run-all.sh` はコンポジターのテストを
+`mist-wall-bin --png out.ppm dunes 1920 1080`（Wayland ディスプレイが必要）。`native/mist-comp/tests/run-all.sh` はコンポジターのテストを
 ネストしたウィンドウで実行します。詳しくは [native/README.md](../../native/README.md) と
 [CONTRIBUTING.md](../../CONTRIBUTING.md) へ。
 
-このページの画像は同じオフスクリーン描画から、デモデータで作られています：`docs/img/hero.sh`、`docs/img/panels.sh`、`docs/img/gifs.sh`。
+このページの画像は同じオフスクリーン描画から、デモデータで作られています：`docs/img/hero.sh`、`docs/img/panels.sh`、`docs/img/gifs.sh`, `docs/img/wallpapers.sh`。
 
 | パス | 内容 |
 |---|---|
@@ -310,7 +306,7 @@ cd native && cargo build --release && cargo test --release
 
 ## コミュニティ
 
-質問、バグ報告、アイデア、デスクトップのスクリーンショットは、[Mist の Discord サポートサーバー](https://discord.gg/KcJAmm2mjm)へどうぞ。
+質問、不具合、アイデア、デスクトップの画像は [Mist の Discord サポートサーバー](https://discord.gg/KcJAmm2mjm)へ。
 
 ## スター履歴
 

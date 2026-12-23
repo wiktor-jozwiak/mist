@@ -214,7 +214,7 @@ impl Pane for NotifCenter {
         y += 34.0 + 10.0;
         // ---- date + agenda tile
         {
-            let evs = crate::data::upcoming(cx.cal, 3, 2);
+            let evs = crate::data::agenda(cx.cal, 3, 2);
             let s125 = Style::ui(12.5, 600.0);
             let s11 = Style::ui(11.0, 450.0);
             let row_h = (crate::desktop::line_h(t, &s125) + crate::desktop::line_h(t, &s11)).max(30.0);
@@ -251,7 +251,7 @@ impl Pane for NotifCenter {
                 crate::desktop::rect(&mut l, ax, ay + (row_h - 30.0) / 2.0, 3.0, 30.0, 2.0, accent());
                 let title = ev["title"].as_str().or(ev["summary"].as_str()).unwrap_or("");
                 crate::desktop::text(&mut l, t, ax + 12.0, ay, title, &s125, T1, false, Some(aw - 12.0));
-                let sub = format!("{} · {}", crate::data::rel(ev["start"].as_i64().unwrap_or(0)), crate::data::when(ev));
+                let sub = format!("{} · {}", crate::data::rel(ev["start"].as_i64().unwrap_or(0)), if ev["holiday"].as_bool().unwrap_or(false) { "święto".to_string() } else { crate::data::when(ev) });
                 let _h237_0 = crate::desktop::line_h(t, &s125);
                 crate::desktop::text(&mut l, t, ax + 12.0, ay + _h237_0, &sub, &s11, T2, false, Some(aw - 12.0));
                 ay += row_h + 8.0;

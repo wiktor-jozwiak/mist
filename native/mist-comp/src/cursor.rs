@@ -17,8 +17,27 @@ pub struct Cursors {
 impl Cursors {
     pub fn load() -> Self {
         let name = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "default".into());
-        let size = std::env::var("XCURSOR_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(24);
+        let size = Self::pick(crate::config::load().cursor_size);
         Self { theme: CursorTheme::load(&name), size, cache: HashMap::new() }
+    }
+
+    /// comp.conf `cursor_size` (0 = unset), else XCURSOR_SIZE, else 24.
+    fn pick(conf: u32) -> u32 {
+        if conf > 0 {
+            return conf;
+        }
+        std::env::var("XCURSOR_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(24)
+    }
+
+    /// A new size (config reload): images are cut again on the next draw. True when it changed.
+    pub fn set_size(&mut self, conf: u32) -> bool {
+        let size = Self::pick(conf);
+        if size == self.size {
+            return false;
+        }
+        self.size = size;
+        self.cache.clear();
+        true
     }
 
     /// The buffer and hotspot for a cursor name ("default", "text", "pointer", ...).

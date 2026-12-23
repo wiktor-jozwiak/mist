@@ -17,6 +17,34 @@ use serde_json::Value;
 use std::time::Instant;
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
+// Discrete palettes keep the glass cache stable as the sun moves.
+fn sky_tint(m: &crate::sky::Model) -> &'static str {
+    let alt = m.sun.alt;
+    match () {
+        _ if m.hail_k > 0.0 => "#364963",
+        _ if m.storm_k > 0.0 => "#492d67",
+        _ if m.glaze_k > 0.0 => "#276776",
+        _ if m.blizzard_k > 0.0 => "#56708d",
+        _ if m.snow_k > 0.0 && m.rain_k > 0.0 => "#485881",
+        _ if m.snow_k > 0.0 => "#426389",
+        _ if m.fog_k > 0.3 && m.temp < 0.0 => "#527b87",
+        _ if m.fog_k > 0.3 => "#525967",
+        _ if m.bow_k > 0.0 => "#73547b",
+        _ if m.rain_k > 0.0 && alt < 0.0 => "#242c5d",
+        _ if m.rain_k > 0.0 => "#15516a",
+        _ if m.aurora_k > 0.0 => "#00564e",
+        _ if m.gale_k > 0.0 => "#254954",
+        _ if m.wet_k > 0.0 => "#28596b",
+        _ if m.heat_k > 0.0 => "#974e32",
+        _ if alt < -12.0 => "#171d48",
+        _ if alt < -4.0 => "#433b78",
+        _ if alt < 6.0 && m.sun.az < 180.0 => "#905468",
+        _ if alt < 6.0 => "#954732",
+        _ if m.cover_pct > 75.0 => "#344560",
+        _ => "#105282",
+    }
+}
+
 pub struct Wx {
     pub fx: Fx,
     pub hits: Hits,
@@ -53,6 +81,8 @@ pub struct Wx {
 }
 
 const HEROES: [&str; 4] = ["temp", "feels", "rain", "wind"];
+// below this (WHO: "low", no protection needed) the UV index is not worth its place
+const UV_MIN: f64 = 3.0;
 const METRICS: [&str; 3] = ["temp", "rain", "wind"];
 const DAYS: [&str; 7] = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
 const MON3: [&str; 12] = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
@@ -200,7 +230,7 @@ impl Wx {
         let days: &[Value] = wx["days"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
         let today = days.first();
         let wet = |h: &Value| f(h, "pr") >= 0.1 || f(h, "sn") > 0.0;
-        let snowy = |h: &Value| f(h, "sn") > 0.0 || f(h, "temp") <= 0.5;
+        let snowy = |h: &Value| f(h, "sn") > 0.0 || matches!(h["code"].as_i64(), Some(71..=77 | 85 | 86));
         let hr = |h: &Value| tm(f(h, "t") as i64).tm_hour;
         let hour_of = |h: &Value| format!("{}:00", hr(h));
         let nowcast = Self::nowcast(wx);
@@ -251,7 +281,7 @@ impl Wx {
             }
             if best >= 0 {
                 let h = &r[best as usize];
-                let w = garmin["workout"].as_str().filter(|s| !s.is_empty());
+                let w = garmin["workout"].as_str().filter(|s| !s.is_empty() && garmin["workoutKind"] != "rest");
                 let dry = f(h, "pop") < 30.0 && f(h, "pr") <= 0.0;
                 out.push(Ins {
                     icon: "run".into(),
@@ -317,12 +347,12 @@ impl Wx {
             if let (Some(t1), Some(td)) = (days.get(1), today) {
                 let dt = f(t1, "max") - f(td, "max");
                 out.push(Ins {
-                    icon: crate::data::wx_icon(t1["code"].as_i64().unwrap_or(3), 1).into(),
+                    icon: crate::data::wx_icon(crate::data::wx_code(t1), 1).into(),
                     c: ACC,
                     i0: -1,
                     i1: -1,
                     p: if dt.abs() >= 5.0 { 4 } else { 1 },
-                    text: format!("Jutro {}°/{}° · {}{}", ns(&t1["max"]), ns(&t1["min"]), wmo(t1["code"].as_i64().unwrap_or(3)).to_lowercase(), if dt <= -2.0 { format!(", {}° chłodniej", -dt) } else if dt >= 2.0 { format!(", {dt}° cieplej") } else { String::new() }),
+                    text: format!("Jutro {}°/{}° · {}{}", ns(&t1["max"]), ns(&t1["min"]), wmo(crate::data::wx_code(t1)).to_lowercase(), if dt <= -2.0 { format!(", {}° chłodniej", -dt) } else if dt >= 2.0 { format!(", {dt}° cieplej") } else { String::new() }),
                 });
             }
         }
@@ -330,13 +360,7 @@ impl Wx {
         out
     }
 
-    fn hover_hour(&self, n: usize) -> i32 {
-        match self.tl_idx(n) {
-            Some(i) => i as i32,
-            None => self.pin_hour,
-        }
-    }
-    // the pointer once it rested on the card (hover intent), for what changes the content
+    // the pointer once it rested on the card (hover intent), for what shows only then
     fn iptr(&self) -> Option<(f32, f32)> {
         if self.intent.engaged { self.ptr } else { None }
     }
@@ -345,7 +369,7 @@ impl Wx {
         self.tl_at(n, self.iptr())
     }
     fn tl_at(&self, n: usize, p: Option<(f32, f32)>) -> Option<usize> {
-        let (tx, ty, tw, th) = (PAD, PAD + BAND_Y + 28.0, WX_W - 2.0 * PAD, 78.0);
+        let (tx, ty, tw, th) = (PAD, PAD + BAND_Y + 28.0, WX_W - 2.0 * PAD, 96.0);
         let p = p?;
         if self.editing || n == 0 || p.0 < tx || p.0 >= tx + tw || p.1 < ty || p.1 >= ty + th {
             return None;
@@ -404,40 +428,19 @@ impl Wx {
         self.hits.clear();
         let (ox, oy) = (CARD_PAD, CARD_PAD);
         let (w, h) = (WX_W, BENTO_H);
-        // glass: shadow + body, then the sky's place cut out (mist-wall's sky shows through); the shades over the
-        // sky: behind the headline, over the land. Painted once per tint and theme (3.8 ms), copied after that
-        let glass = crate::glass::Glass { radius: 26.0, tint: glass_tint(cfg), rims: false, shadow_opacity: 0.34, ..Default::default() };
-        let key = [glass.tint, glass.tone.0, glass.tone.1, glass.tone.2, glass.tone.3].iter().fold(crate::theme::high_contrast() as u32, |k, v| k.wrapping_mul(31).wrapping_add(v.to_bits()));
-        match &self.bg {
-            Some((k, pm)) if *k == key && pm.width() == c.pm.width() && pm.height() == c.pm.height() => c.pm.data_mut().copy_from_slice(pm.data()),
-            _ => {
-                c.clear();
-                glass.paint(c, ox, oy, w, h);
-                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + 1.0, w - 2.0, h - 2.0, 25.0) {
-                    let paint = tiny_skia::Paint { blend_mode: tiny_skia::BlendMode::Clear, anti_alias: true, ..Default::default() };
-                    c.pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, Transform::identity(), None);
-                }
-                let s = Rgba(4.0 / 255.0, 8.0 / 255.0, 16.0 / 255.0, 1.0);
-                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + 1.0, w - 2.0, h * 0.55, 25.0) {
-                    fill_lin(c, &p, (0.0, oy + 1.0), (0.0, oy + 1.0 + h * 0.55), &[(0.0, s.alpha(0.26)), (0.6, s.alpha(0.08)), (1.0, s.alpha(0.0))]);
-                }
-                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + h * 0.40, w - 2.0, h * 0.60 - 1.0, 25.0) {
-                    fill_lin(c, &p, (0.0, oy + h * 0.40), (0.0, oy + h - 1.0), &[(0.0, s.alpha(0.0)), (0.35, s.alpha(0.28)), (1.0, s.alpha(0.58))]);
-                }
-                self.bg = Some((key, c.pm.clone()));
-            }
-        }
-
         let days: &[Value] = wx["days"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
         let range = self.range(wx, cfg);
         let n = range.len();
         self.last_n = n;
-        // while the card shows the Sun or the Moon the timeline is not there to scrub (a pinned hour stays)
-        let hover_hour = if !self.pop_pin.is_empty() { self.pin_hour } else { self.hover_hour(n) };
+        // what the card is about changes with a click only (an hour, a day, the Sun, the Moon): the pointer passing
+        // over it used to swap the whole content
+        let hover_hour = self.pin_hour;
+        // the hour under the resting pointer: a line and its value on the chart, nothing else on the card moves
+        let scrub: i32 = if self.pop_pin.is_empty() { self.tl_idx(n).map(|i| i as i32).unwrap_or(self.pin_hour) } else { -1 };
         let hh: Option<&Value> = if hover_hour >= 0 && (hover_hour as usize) < n { Some(&range[hover_hour as usize]) } else { None };
         let sd: Option<&Value> = if self.sel_day > 0 { days.get(self.sel_day) } else { None };
         let live = hh.is_none() && sd.is_none();
-        let code = hh.as_ref().map(|x| x["code"].as_i64().unwrap_or(3)).or(sd.as_ref().map(|x| x["code"].as_i64().unwrap_or(3))).unwrap_or(wx["code"].as_i64().unwrap_or(3));
+        let code = hh.or(sd).map(crate::data::wx_code).unwrap_or(wx["code"].as_i64().unwrap_or(3));
         let ins = Self::insights(wx, garmin, cfg);
         self.n_ins = ins.len();
         let cur = if ins.is_empty() { None } else { Some(&ins[self.ii % ins.len()]) };
@@ -477,6 +480,34 @@ impl Wx {
 
         self.sky_t = if let Some(h) = hh { f(h, "t") as i64 } else if let Some(d) = sd { date_ts(d["date"].as_str().unwrap_or(""), 12) } else { 0 };
         let m = if self.sky_t > 0 { crate::sky::Model::at(wx, self.sky_t as f64 * 1000.0, self.sky_t as f64 * 1000.0) } else { crate::sky::Model::new(wx, (now / 60 * 60) as f64 * 1000.0) };
+        // glass: shadow + body, then the sky's place cut out (mist-wall's sky shows through); the shades over the
+        // sky: behind the headline, over the land. Painted once per tint and theme (3.8 ms), copied after that
+        let glass = crate::glass::Glass { radius: 26.0, tint: glass_tint(cfg), rims: false, shadow_opacity: 0.34, ..Default::default() };
+        let scene = sky_tint(&m);
+        let glow = Rgba::hex(scene);
+        let key = [glow.0, glow.1, glow.2, glass.tint, glass.tone.0, glass.tone.1, glass.tone.2, glass.tone.3].iter().fold(crate::theme::high_contrast() as u32, |k, v| k.wrapping_mul(31).wrapping_add(v.to_bits()));
+        match &self.bg {
+            Some((k, pm)) if *k == key && pm.width() == c.pm.width() && pm.height() == c.pm.height() => c.pm.data_mut().copy_from_slice(pm.data()),
+            _ => {
+                c.clear();
+                glass.paint(c, ox, oy, w, h);
+                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + 1.0, w - 2.0, h - 2.0, 25.0) {
+                    let paint = tiny_skia::Paint { blend_mode: tiny_skia::BlendMode::Clear, anti_alias: true, ..Default::default() };
+                    c.pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, Transform::identity(), None);
+                }
+                // Leave a clear band of landscape between the forecast and the graph.
+                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + 1.0, w - 2.0, h - 2.0, 25.0) {
+                    let ink = Rgba::hex("#091322");
+                    fill_lin(c, &p, (ox, oy), (ox, oy + h), &[
+                        (0.0, ink.alpha(0.66)), (0.24, glow.alpha(0.46)),
+                        (0.36, ink.alpha(0.32)), (0.49, ink.alpha(0.68)),
+                        (0.85, ink.alpha(0.84)), (1.0, ink.alpha(0.92)),
+                    ]);
+                }
+                self.bg = Some((key, c.pm.clone()));
+            }
+        }
+
         // the chips that open the sun's and the moon's details: (x, y, w, h) once drawn
         let mut chips: [Option<(f32, f32, f32, f32)>; 2] = [None, None];
         let mut chip_lab: [(&str, String); 2] = [("", String::new()), ("", String::new())];
@@ -495,7 +526,8 @@ impl Wx {
         let inr_i = |x: f32, y: f32, ww: f32, hh: f32| iptr.map(|p| p.0 >= x && p.0 < x + ww && p.1 >= y && p.1 < y + hh).unwrap_or(false);
         // headline
         let city = format!("{}{}", wx["city"].as_str().unwrap_or(""), if wx["stale"].as_bool().unwrap_or(false) { format!(" · dane z {}", crate::data::hm(wx["at"].as_i64().unwrap_or(0))) } else { String::new() });
-        let cw_ = caps(&mut l, t, PAD, PAD, &city, FG2, None);
+        l.icon(t, PAD + 6.0, PAD + 7.0, "pin", 13.0, ACC);
+        let cw_ = 18.0 + caps(&mut l, t, PAD + 18.0, PAD, &city, ACC, Some(196.0));
         let cs = caps_style();
         let clh = line_h(t, &cs);
         let mut lh: Hits = Vec::new();
@@ -521,7 +553,7 @@ impl Wx {
             lh.push((PAD, PAD + HERO_Y + 6.0, bw, 56.0, Hit::Hero));
         }
         let base = PAD + HERO_Y + ascent(t, &hs);
-        let mut cy = base - 20.0;
+        let mut cy = base - 31.0;
         let colx = PAD + bw + 10.0;
         // what the number is (an hour, a day, the lead picked) sits above the description, whose place never
         // moves: the row of numbers below needs the room
@@ -530,17 +562,19 @@ impl Wx {
             let lh_ = line_h(t, &ls);
             text(&mut l, t, colx, cy - lh_ - 2.0, &label.to_uppercase(), &ls, ACC, true, None);
         }
-        let ds = st(15.0, 650.0);
+        let ds = st(16.0, 650.0);
         let desc = if live { wx["desc"].as_str().unwrap_or("łączenie…").to_string() } else { wmo(code).to_string() };
+        // larger text: the two lines move up by what they grew, so the row of numbers below stays clear
+        cy -= (line_h(t, &ds) + line_h(t, &st(12.0, 500.0))) * (1.0 - 1.0 / crate::text::scale().max(1.0));
         text(&mut l, t, colx, cy, &desc, &ds, FG, true, Some((w - bw - 300.0).max(10.0)));
         cy += line_h(t, &ds) + 2.0;
-        let feels = if let Some(h) = &hh { format!("odczuwalna {}°", ns(&h["feels"])) } else if let Some(d) = &sd { format!("{}° / {}°", ns(&d["max"]), ns(&d["min"])) } else if hero != "temp" && wx["temp"].is_number() {
+        let feels = if let Some(h) = &hh { format!("odczuwalna {}°", ns(&h["feels"])) } else if let Some(d) = &sd { format!("↑{}° ↓{}°", ns(&d["max"]), ns(&d["min"])) } else if hero != "temp" && wx["temp"].is_number() {
             if hero == "feels" { format!("temperatura {}°", ns(&wx["temp"])) } else { format!("{}° · odczuwalna {}°", ns(&wx["temp"]), ns(&wx["feels"])) }
         } else if wx["feels"].is_number() {
             // with today's high and low
-            format!("odczuwalna {}°{}", ns(&wx["feels"]), days.first().filter(|d| d["max"].is_number()).map(|d| format!(" · {}° / {}°", ns(&d["max"]), ns(&d["min"]))).unwrap_or_default())
+            format!("odczuwalna {}°{}", ns(&wx["feels"]), days.first().filter(|d| d["max"].is_number()).map(|d| format!(" · ↑{}° ↓{}°", ns(&d["max"]), ns(&d["min"]))).unwrap_or_default())
         } else { String::new() };
-        text(&mut l, t, colx, cy, &feels, &st(11.0, 500.0), FG2, true, None);
+        text(&mut l, t, colx, cy, &feels, &st(12.0, 500.0), FG2, true, Some(w - bw - 300.0));
 
         // footer: the one thing worth knowing; click for the next one (dots = how many)
         let stack = live && ins.len() > 1;
@@ -573,7 +607,7 @@ impl Wx {
         {
             let y = PAD + BAND_Y - 2.0;
             let (pop, mm, wind, dir) = if let Some(h) = hh {
-                (f(h, "pop"), f(h, "pr") + f(h, "sn"), f(h, "wind"), f(h, "dir"))
+                (f(h, "pop"), f(h, "pr"), f(h, "wind"), f(h, "dir"))
             } else if let Some(d) = sd {
                 (f(d, "pop"), f(d, "rain"), f(d, "wind"), f(d, "dir"))
             } else {
@@ -595,7 +629,7 @@ impl Wx {
                 }
                 x += tw_ + 4.0;
             }
-            // humidity and UV (cloud cover for an hour, hours of sun for a day), right-aligned; dropped when the
+            // a high UV (an hour: humidity and cloud cover, a day: hours of sun too), right-aligned; dropped when the
             // tabs leave no room (long translations)
             let mut extra: Vec<(&str, String)> = Vec::new();
             let today = days.first();
@@ -603,49 +637,49 @@ impl Wx {
                 extra.push(("drop", format!("{}%", f(h, "hum") as i64)));
                 extra.push(("cloud", format!("{}%", f(h, "cloud") as i64)));
             } else if let Some(d) = sd {
-                if d["sun"].is_number() {
+                if f(d, "sun") >= 0.5 {
                     extra.push(("sun", format!("{} h", dec1(f(d, "sun")))));
                 }
-                if d["uv"].is_number() {
+                if f(d, "uv") >= UV_MIN {
                     extra.push(("", format!("UV {}", ns(&d["uv"]))));
                 }
             } else {
-                if wx["hum"].is_number() {
-                    extra.push(("drop", format!("{}%", ns(&wx["hum"]))));
-                }
-                if let Some(d) = today.filter(|d| d["uv"].is_number()) {
+                if let Some(d) = today.filter(|d| f(d, "uv") >= UV_MIN) {
                     extra.push(("", format!("UV {}", ns(&d["uv"]))));
                 }
             }
             let es = st(12.0, 600.0).tnum();
             let elh = line_h(t, &es);
-            // the sun and the moon, at the row's end: the next sunrise or sunset, how much of the Moon is lit
+            // the sun and the moon, at the row's end: the next sunrise or sunset
             let sun_chip = today.map(|d| {
                 let tmn = tm(now);
                 let nm = tmn.tm_hour * 60 + tmn.tm_min;
                 let (r, s_) = (d["rise"].as_str().or(wx["sunrise"].as_str()).unwrap_or(""), d["set"].as_str().or(wx["sunset"].as_str()).unwrap_or(""));
-                if nm < mins(r) { ("sunrise", hhmm(r)) } else if nm < mins(s_) { ("sunset", hhmm(s_)) } else { ("sunrise", hhmm(days.get(1).and_then(|d| d["rise"].as_str()).unwrap_or(r))) }
+                if nm >= mins(r) && nm < mins(s_) { "sunset" } else { "sunrise" }
             });
-            let body: Vec<(&str, String, usize)> = sun_chip.into_iter().map(|(ic, s_)| (ic, s_, 0)).chain(std::iter::once(("moon", format!("{}%", (m.moon.fraction * 100.0).round() as i64), 1))).collect();
-            let bw_: Vec<f32> = body.iter().map(|(_, s_, _)| (8.0 + 14.0 + 4.0 + width(t, s_, &es) + 8.0).round()).collect();
+            // the ways to the Sun's and the Moon's details: icons only, their numbers are in there
+            let body: Vec<(&str, String, usize)> = sun_chip.into_iter().map(|ic| (ic, String::new(), 0)).chain(std::iter::once(("moon", String::new(), 1))).collect();
+            let bw_: Vec<f32> = body.iter().map(|(_, s_, _)| if s_.is_empty() { 30.0 } else { (8.0 + 14.0 + 4.0 + width(t, s_, &es) + 8.0).round() }).collect();
             let mut right = w - PAD + 6.0;
             if !self.editing && cfg.s("weather", "astro") != "hide" && x + 8.0 + bw_.iter().sum::<f32>() + 2.0 <= right {
                 for ((ic, s_, which), cw) in body.iter().zip(&bw_).rev() {
                     let cx = right - cw;
                     let on = self.pop_pin == if *which == 0 { "sun" } else { "moon" };
                     if on || inr(cx, y, *cw, 26.0) {
-                        rect(&mut l, cx, y, *cw, 26.0, 13.0, WHITE.alpha(if on { 0.15 } else { 0.08 }));
+                        rect(&mut l, cx, y, *cw, 26.0, 13.0, if on { ACC.alpha(0.18) } else { WHITE.alpha(0.08) });
                     }
                     if on {
                         border(&mut l, cx, y, *cw, 26.0, 13.0, 1.0, WHITE.alpha(0.16));
                     }
-                    l.icon(t, cx + 8.0 + 7.0, y + 13.0, ic, 13.0, if *which == 0 { C_YELLOW } else { Rgba::hex("#dce8f8") });
+                    l.icon(t, cx + 8.0 + 7.0, y + 13.0, ic, 13.0, if *which == 0 { C_YELLOW.alpha(0.8) } else { Rgba::hex("#dce8f8").alpha(0.8) });
                     text(&mut l, t, cx + 8.0 + 14.0 + 4.0, y + (26.0 - elh) / 2.0, s_, &es, FG, true, None);
                     chips[*which] = Some((cx, y, *cw, 26.0));
                     chip_lab[*which] = (*ic, s_.clone());
                     right = cx - 2.0;
                 }
                 right -= 8.0;
+            } else {
+                right -= 6.0;
             }
             let widths: Vec<f32> = extra.iter().map(|(ic, s)| width(t, s, &es) + if ic.is_empty() { 0.0 } else { 18.0 }).collect();
             let total = widths.iter().sum::<f32>() + 14.0 * (extra.len() as f32 - 1.0).max(0.0);
@@ -664,7 +698,7 @@ impl Wx {
         // timeline: temperature / precipitation / wind; hover to scrub, click to pin an hour
         let (tx, ty, tw) = (PAD, PAD + BAND_Y + 28.0, w - 2.0 * PAD);
         if !self.editing {
-            lh.push((tx, ty, tw, 78.0, Hit::Timeline));
+            lh.push((tx, ty, tw, 96.0, Hit::Timeline));
         }
         let step = if n > 1 { tw / (n - 1) as f32 } else { tw };
         let every = ((n as f32 - 1.0) / 4.0).round().max(3.0) as usize;
@@ -697,102 +731,115 @@ impl Wx {
                 }
             }
             // where "now" is on the curve
-            if self.sel_day == 0 && hover_hour < 0 {
+            if self.sel_day == 0 && scrub < 0 {
                 let dy = ty + ty_(val(&range[0]));
                 circle(&mut l, tx + 1.0, dy, 5.0, Rgba(0.1, 0.14, 0.24, 0.8));
                 circle(&mut l, tx + 1.0, dy, 3.0, FG);
             }
         }
+        // "now" shows what the headline says, not the forecast for this hour
+        let hour_icon = |i: usize, hv: &Value| {
+            let c = if i == 0 && self.sel_day == 0 && wx["code"].is_number() { wx["code"].as_i64().unwrap_or(3) } else { crate::data::wx_code(hv) };
+            crate::data::wx_icon(c, hv["day"].as_i64().unwrap_or(1))
+        };
+        // five times the same cloud says nothing: the icons are there when the weather changes
+        let varied = range.iter().enumerate().step_by(every).any(|(i, h)| hour_icon(i, h) != hour_icon(0, &range[0]));
         // values every few hours, above the curve; hour labels
-        let vs = st(11.0, 650.0);
+        let vs = st(12.0, 650.0);
         let hs2 = st(11.0, 550.0);
         for (i, hv) in range.iter().enumerate() {
-            if i % every == 0 && i > 0 && hover_hour < 0 && (metric != "rain" || f(hv, "pop") >= 10.0) {
+            let clear = scrub < 0 || (i as f32 - scrub as f32).abs() > every as f32 / 3.0;
+            if i % every == 0 && clear && (metric != "rain" || f(hv, "pop") >= 10.0) {
                 let s = match metric.as_str() { "rain" => format!("{}%", f(hv, "pop") as i64), "wind" => ns(&hv["wind"]), _ => format!("{}°", f(hv, "temp").round()) };
                 let sw = width(t, &s, &vs);
                 let x = (i as f32 * step - sw / 2.0).clamp(0.0, tw - sw);
-                text(&mut l, t, tx + x, ty + ty_(val(hv)) - 16.0, &s, &vs, FG, true, None);
+                // above the curve over the label's whole width: on a steep part the neighbour hour is higher than this one
+                let at = |px: f32| -> f32 {
+                    let k = (px / step).clamp(0.0, (n - 1) as f32);
+                    let (a, b) = (k.floor() as usize, k.ceil() as usize);
+                    let (ya, yb) = (ty_(val(&range[a])), ty_(val(&range[b])));
+                    ya + (yb - ya) * k.fract()
+                };
+                let top = (0..=4).map(|q| at(x - 2.0 + (sw + 4.0) * q as f32 / 4.0)).fold(ty_(val(hv)), f32::min);
+                text(&mut l, t, tx + x, ty + top - 16.0, &s, &vs, FG, true, None);
             }
-            if i % every == 0 && (hover_hour < 0 || (i as f32 - hover_hour as f32).abs() > every as f32 / 3.0) {
+            if i % every == 0 && clear {
+                let ic = hour_icon(i, hv);
+                let ix = tx + (i as f32 * step).clamp(9.0, tw - 9.0);
+                if varied {
+                    l.icon(t, ix, ty + 70.0, ic, 16.0, match ic { "sun" | "cloudSun" => C_YELLOW, "rain" | "storm" => C_BLUE, _ => FG2 });
+                }
                 let s = if i == 0 && self.sel_day == 0 { "teraz".to_string() } else { tm(f(hv, "t") as i64).tm_hour.to_string() };
                 let sw = width(t, &s, &hs2);
                 let x = (i as f32 * step - sw / 2.0).clamp(0.0, tw - sw);
-                text(&mut l, t, tx + x, ty + 63.0, &s, &hs2, FG2, true, None);
+                text(&mut l, t, tx + x, ty + 81.0, &s, &hs2, FG2, true, None);
             }
         }
-        // scrubber (pinned: accent)
-        if hover_hour >= 0 && (hover_hour as usize) < n {
-            let pin = self.tl_idx(n).is_none();
-            let sx = self.fx.v("wx.scrub", hover_hour as f32 * step, 90.0, Ease::Linear);
+        // scrubber: the hour pointed at with its value (pinned: accent)
+        if let Some(h) = usize::try_from(scrub).ok().and_then(|i| range.get(i)) {
+            let pin = scrub == self.pin_hour;
+            let sx = scrub as f32 * step;
             let col = if pin { ACC } else { WHITE.alpha(0.45) };
-            rect(&mut l, tx + sx - 0.5, ty + 4.0, 1.0, 56.0, 0.0, col);
-            if let Some(h) = &hh {
-                let dy = ty + ty_(val(h));
-                circle(&mut l, tx + sx, dy, 4.5, Rgba(0.1, 0.14, 0.24, 0.8));
-                circle(&mut l, tx + sx, dy, 2.5, if pin { ACC } else { FG });
-                let s = format!("{}:00", tm(f(h, "t") as i64).tm_hour);
-                let ss = st(11.0, 700.0);
-                let sw = width(t, &s, &ss);
-                text(&mut l, t, tx + sx - sw / 2.0, ty + 62.0, &s, &ss, if pin { ACC } else { FG }, true, None);
+            let dy = ty + ty_(val(h));
+            rect(&mut l, tx + sx - 0.5, dy, 1.0, ty + 60.0 - dy, 0.0, col);
+            circle(&mut l, tx + sx, dy, 4.5, Rgba(0.1, 0.14, 0.24, 0.8));
+            circle(&mut l, tx + sx, dy, 2.5, if pin { ACC } else { FG });
+            let v = match metric.as_str() { "rain" => format!("{}%", f(h, "pop") as i64), "wind" => ns(&h["wind"]), _ => format!("{}°", f(h, "temp").round()) };
+            for (s, sty, y) in [(v, vs, dy - 20.0), (format!("{}:00", tm(f(h, "t") as i64).tm_hour), st(11.0, 700.0), ty + 81.0)] {
+                let sw = width(t, &s, &sty);
+                text(&mut l, t, tx + (sx - sw / 2.0).clamp(0.0, tw - sw), y, &s, &sty, if pin { ACC } else { FG }, true, None);
             }
-        } else {
-            self.fx.anims.remove("wx.scrub");
         }
 
-        // the next four days, top right; hover a day to preview it, click to keep it
+        // the next four days, top right; click a day to see it
         if cfg.s("weather", "days") == "show" {
-            let (rx, ry, rw, rh) = (w - 248.0 - 14.0, 10.0, 248.0, 92.0);
+            let (rx, ry, rw, rh) = (w - 260.0, 12.0, 246.0, 25.0);
             let shown = || days.iter().take(5).filter(|d| d["max"].is_number() && d["min"].is_number());
-            let (lo, hi) = (shown().map(|d| f(d, "min")).fold(f64::MAX, f64::min), shown().map(|d| f(d, "max")).fold(f64::MIN, f64::max));
+            let lo = shown().map(|d| f(d, "min")).fold(f64::MAX, f64::min);
+            let hi = shown().map(|d| f(d, "max")).fold(f64::MIN, f64::max);
+            let num = st(12.0, 600.0).tnum();
+            let name_style = st(11.0, 650.0).spaced(0.6);
             for (i, d) in days.iter().skip(1).take(4).enumerate() {
                 let day = i + 1;
                 let sel = self.sel_day == day;
-                let x = rx + i as f32 * rw / 4.0;
-                let dh = inr(x, ry, rw / 4.0, rh) && !self.editing;
-                let a = self.fx.v(&format!("wx.day{day}"), if sel { 0.16 } else if dh { 0.09 } else { 0.0 }, 160.0, Ease::Linear);
+                let y = ry + i as f32 * rh;
+                let hover = inr(rx, y, rw, rh) && !self.editing;
+                let a = self.fx.v(&format!("wx.day{day}"), if sel { 0.22 } else if hover { 0.12 } else { 0.0 }, 160.0, Ease::Linear);
                 if a > 0.0 {
-                    rect(&mut l, x + 2.0, ry + 2.0, rw / 4.0 - 4.0, rh - 4.0, 16.0, WHITE.alpha(a));
+                    rect(&mut l, rx, y, rw, rh, 12.0, ACC.alpha(a));
                 }
-                if sel {
-                    border(&mut l, x + 2.0, ry + 2.0, rw / 4.0 - 4.0, rh - 4.0, 16.0, 1.0, if self.pinned { ACC.alpha(0.8) } else { WHITE.alpha(0.14) });
-                }
-                let ns_ = st(11.0, 650.0).spaced(0.8);
+                let mid = y + rh * 0.5;
                 let name = d["name"].as_str().unwrap_or("").to_uppercase();
-                let (l1, l3a, l3b) = (line_h(t, &ns_), st(13.0, 650.0), st(11.0, 500.0));
-                let colh = l1 + 4.0 + 18.0 + 4.0 + line_h(t, &l3a) + 5.0 + 4.0;
-                let ccx = x + rw / 8.0;
-                let mut yy = ry + (rh - colh) / 2.0;
-                let nw = width(t, &name, &ns_);
-                text(&mut l, t, (ccx - nw / 2.0).round(), yy, &name, &ns_, if sel { FG } else { FG2 }, true, None);
-                yy += l1 + 4.0;
-                let ic = crate::data::wx_icon(d["code"].as_i64().unwrap_or(3), 1);
-                let icol = match ic { "sun" | "cloudSun" => C_YELLOW, "rain" | "storm" => C_BLUE, _ => FG };
-                l.icon(t, ccx, yy + 9.0, ic, 18.0, icol);
-                yy += 18.0 + 4.0;
-                let (mx, mn) = (format!("{}°", ns(&d["max"])), format!("{}°", ns(&d["min"])));
-                let (w1, w2) = (width(t, &mx, &l3a), width(t, &mn, &l3b));
-                let x0 = (ccx - (w1 + 3.0 + w2) / 2.0).round();
-                text(&mut l, t, x0, yy, &mx, &l3a, FG, true, None);
-                let dyb = ascent(t, &l3a) - ascent(t, &l3b);
-                text(&mut l, t, x0 + w1 + 3.0, yy + dyb, &mn, &l3b, MUTED, true, None);
-                yy += line_h(t, &l3a) + 5.0;
+                let top = mid - line_h(t, &name_style) * 0.5;
+                text(&mut l, t, rx + 8.0, top, &name, &name_style, if sel { ACC } else { FG2 }, true, Some(32.0));
+                let ic = crate::data::wx_icon(crate::data::wx_code(d), 1);
+                let col = match ic { "sun" | "cloudSun" => C_YELLOW, "rain" | "storm" => C_BLUE, _ => FG };
+                l.icon(t, rx + 49.0, mid, ic, 17.0, col);
+                let top = mid - line_h(t, &num) * 0.5;
+                for (k, end, unit, col) in [("pop", 98.0, "%", C_BLUE), ("min", 133.0, "°", FG2), ("max", 238.0, "°", FG)] {
+                    // a chance below 30 % is not worth a number (nor a rain icon, wx_code)
+                    if d[k].is_number() && (k != "pop" || f(d, k) >= 30.0) {
+                        let label = format!("{}{unit}", ns(&d[k]));
+                        let x = rx + end - width(t, &label, &num);
+                        text(&mut l, t, x, top, &label, &num, col, true, None);
+                    }
+                }
                 if hi > lo && d["max"].is_number() && d["min"].is_number() {
-                    let (bx, bw_) = (x + 11.0, rw / 4.0 - 22.0);
-                    rect(&mut l, bx, yy, bw_, 4.0, 2.0, WHITE.alpha(0.13));
-                    let (a, b) = (((f(d, "min") - lo) / (hi - lo)) as f32, ((f(d, "max") - lo) / (hi - lo)) as f32);
-                    let (sx0, sw) = (bx + a * bw_, ((b - a) * bw_).max(4.0));
-                    if let Some(p) = crate::gfx::rrect_path(sx0.min(bx + bw_ - sw), yy, sw, 4.0, 2.0) {
-                        // cold end to warm end over the whole scale, so a bar's colours say where it sits
-                        fill_lin(&mut l, &p, (bx, 0.0), (bx + bw_, 0.0), &[(0.0, C_BLUE), (1.0, Rgba::hex("#efb08a"))]);
+                    let bx = rx + 141.0;
+                    let scale = |k: &str| 58.0 * ((f(d, k) - lo) / (hi - lo)) as f32;
+                    let start = scale("min").min(54.0);
+                    rect(&mut l, bx, mid - 2.0, 58.0, 4.0, 2.0, WHITE.alpha(0.16));
+                    if let Some(p) = crate::gfx::rrect_path(bx + start, mid - 2.0, (scale("max") - start).max(4.0), 4.0, 2.0) {
+                        fill_lin(&mut l, &p, (bx, mid), (bx + 58.0, mid), &[(0.0, C_BLUE), (0.55, ACC), (1.0, Rgba::hex("#ffbf89"))]);
                     }
                 }
                 if !self.editing {
-                    lh.push((x, ry, rw / 4.0, rh, Hit::Day(day)));
+                    lh.push((rx, y, rw, rh, Hit::Day(day)));
                 }
             }
         }
-        // the Sun and the Moon can be pointed at, in the sky and on their chips: the card then shows that body
-        // instead of the weather (a click keeps it; a click anywhere else, or 20 s away, brings the weather back)
+        // the Sun and the Moon can be clicked, in the sky and on their chips: the card then shows that body
+        // instead of the weather (a click anywhere else, or 20 s away, brings the weather back)
         let (sw_, sh_) = (w as f64 - 2.0, h as f64 - 2.0);
         let (sx, sy) = m.sun_s(sw_, sh_);
         let (mx, my) = m.moon_s(sw_, sh_);
@@ -801,11 +848,9 @@ impl Wx {
         let ok = |p: (f32, f32)| p.0 > 6.0 && p.0 < w - 6.0 && p.1 > 6.0 && p.1 < 140.0;
         let sun_vis = m.sun.alt > -1.5 && ok(sun_c);
         let moon_vis = m.moon.alt > -1.0 && ok(moon_c);
-        let on_chip = |i: usize| chips[i].map(|r| inr_i(r.0, r.1, r.2, r.3)).unwrap_or(false);
         let sun_body = sun_vis && inr_i(sun_c.0 - 22.0, sun_c.1 - 22.0, 44.0, 44.0) && !self.editing;
         let moon_body = moon_vis && inr_i(moon_c.0 - 22.0, moon_c.1 - 22.0, 44.0, 44.0) && !self.editing;
-        let (sun_hov, moon_hov) = (sun_body || on_chip(0), !sun_body && (moon_body || on_chip(1)));
-        let kind: &'static str = if self.editing { "" } else if sun_hov { "sun" } else if moon_hov { "moon" } else { self.pop_pin };
+        let kind: &'static str = if self.editing { "" } else { self.pop_pin };
         if !kind.is_empty() {
             self.last_pop = kind;
             // the weather's own controls rest meanwhile
@@ -845,12 +890,12 @@ impl Wx {
         soft_shadow(c, &l.pm, ox as i32, oy as i32, Rgba(4.0 / 255.0, 8.0 / 255.0, 18.0 / 255.0, 1.0), 0.6, 1, &mut self.blur);
         c.pm.draw_pixmap(ox as i32, oy as i32, l.pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         self.layer = l;
-        // a ring marks each body: faint while the card is hovered (this can be pointed at), bright while the card shows it
-        let so = self.fx.v("wx.sunring", if kind == "sun" { 1.0 } else if hov && !self.editing { 0.4 } else { 0.0 }, 150.0, Ease::Linear);
+        // a ring marks the body under the pointer (it can be clicked)
+        let so = self.fx.v("wx.sunring", if sun_body && kind.is_empty() { 0.7 } else { 0.0 }, 150.0, Ease::Linear);
         if so > 0.0 && sun_vis {
             border(c, ox + sun_c.0 - 19.0, oy + sun_c.1 - 19.0, 38.0, 38.0, 19.0, 1.0, WHITE.alpha(0.55 * so));
         }
-        let mo = self.fx.v("wx.moonring", if kind == "moon" { 1.0 } else if hov && !self.editing { 0.4 } else { 0.0 }, 150.0, Ease::Linear);
+        let mo = self.fx.v("wx.moonring", if moon_body && !sun_body && kind.is_empty() { 0.7 } else { 0.0 }, 150.0, Ease::Linear);
         if mo > 0.0 && moon_vis {
             border(c, ox + moon_c.0 - 20.0, oy + moon_c.1 - 20.0, 40.0, 40.0, 20.0, 1.0, WHITE.alpha(0.55 * mo));
         }
@@ -891,7 +936,7 @@ impl Wx {
             let Some((cx, y, cw, _)) = *r else { continue };
             let on = (i == 1) == moon;
             if on || inr(cx, y, cw, 26.0) {
-                rect(a, cx, y, cw, 26.0, 13.0, WHITE.alpha(if on { 0.15 } else { 0.08 }));
+                rect(a, cx, y, cw, 26.0, 13.0, if on { ACC.alpha(0.18) } else { WHITE.alpha(0.08) });
             }
             if on {
                 border(a, cx, y, cw, 26.0, 13.0, 1.0, WHITE.alpha(0.16));
@@ -917,7 +962,7 @@ impl Wx {
             let las = st(11.0, 650.0).spaced(0.6);
             let llh = line_h(t, &las);
             text(a, t, x, cy - llh - 2.0, label, &las, ACC, true, None);
-            let ds = st(15.0, 650.0);
+            let ds = st(16.0, 650.0);
             text(a, t, x, cy, l1, &ds, FG, true, Some(w - PAD - x));
             let dlh = line_h(t, &ds);
             text(a, t, x, cy + dlh + 2.0, l2, &st(11.0, 500.0), FG2, true, Some(w - PAD - x));
@@ -930,12 +975,14 @@ impl Wx {
             let title = phase_name(p);
             let (rise, set) = crate::astro::moon_times(nowms, lat, lon);
             let hm = |x: Option<f64>| x.map(|v| crate::data::hm((v / 1000.0) as i64)).unwrap_or("–".into());
-            let dm = |x: Option<f64>| x.map(|v| day_mon((v / 1000.0) as i64)).unwrap_or("–".into());
+            let dm = |x: Option<f64>| x.map(|v| crate::i18n::tr(&day_mon((v / 1000.0) as i64)).into_owned()).unwrap_or("–".into());
             moon_disc(a, PAD + 27.0, PAD + HERO_Y + 12.0 + 27.0, 27.0, p);
             let lit = format!("{} {}%", crate::i18n::tr("Oświetlenie").to_uppercase(), (m.moon.fraction * 100.0).round());
             head(a, t, PAD + 54.0 + 14.0, &lit, title, &format!("nów {} · pełnia {}", dm(crate::astro::next_phase(nowms, 0.0)), dm(crate::astro::next_phase(nowms, 0.5))));
-            cell(a, t, 0, "Wschód", &hm(rise));
-            cell(a, t, 1, "Zachód", &hm(set));
+            // Polish has the Sun's words for it (and no room for more here), others do not: "Moonrise", not "Sunrise"
+            let (up, down) = if crate::i18n::lang() == "pl" { ("Wschód", "Zachód") } else { ("Wschód księżyca", "Zachód księżyca") };
+            cell(a, t, 0, up, &hm(rise));
+            cell(a, t, 1, down, &hm(set));
             cell(a, t, 2, "Wysokość", &alt_txt(m.moon.alt));
             // the Moon of the next days, where the timeline was
             let n = 10;
@@ -1098,7 +1145,7 @@ impl Wx {
             "rain" => {
                 // bars = millimetres (2 mm fills the band), line = chance
                 for (i, h) in r.iter().enumerate() {
-                    let mm = f(h, "pr") + f(h, "sn");
+                    let mm = f(h, "pr");
                     let hgt = ((mm / 2.0).min(1.0) * 44.0) as f32;
                     if hgt < 0.5 {
                         continue;
@@ -1133,14 +1180,14 @@ impl Wx {
                     c.pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, Transform::identity(), None);
                 }
                 let vals = r.iter().map(|h| f(h, "wind")).collect::<Vec<_>>();
-                area_of(c, &vals, Rgba::hex("#dce8f8"), 0.14);
+                area_of(c, &vals, ACC, 0.18);
                 if let Some(p) = curve_of(&vals) {
-                    stroke(c, &p, 2.2, Rgba::hex("#dce8f8"), true);
+                    stroke(c, &p, 2.2, ACC, true);
                 }
             }
             _ => {
                 let vals = r.iter().map(|h| f(h, "temp")).collect::<Vec<_>>();
-                area_of(c, &vals, Rgba::hex("#c6b6bd"), 0.20);
+                area_of(c, &vals, C_YELLOW, 0.18);
                 if let Some(p) = curve_of(&vals) {
                     let sh = tiny_skia::LinearGradient::new(tiny_skia::Point::from_xy(0.0, y0 + 12.0), tiny_skia::Point::from_xy(0.0, y0 + 46.0), stops(&[(0.0, Rgba::hex("#efb08a")), (1.0, Rgba::hex("#9dbdf0"))]), tiny_skia::SpreadMode::Pad, Transform::identity());
                     if let Some(sh) = sh {
@@ -1173,31 +1220,10 @@ impl Wx {
             _ => "hand",
         };
         self.intent.feed(p, if inside { "wx" } else { "" });
-        self.preview();
-    }
-    // resting on a day previews it (its hours stay while scrubbing the timeline); anywhere else shows today again
-    // at once, unless a day is pinned
-    fn preview(&mut self) {
-        if self.pinned {
-            return;
-        }
-        let d = match self.iptr().and_then(|p| hit_at(&self.hits, p.0, p.1)) {
-            Some(Hit::Day(d)) => d,
-            Some(Hit::Timeline) => self.sel_day,
-            _ => 0,
-        };
-        if self.sel_day != d {
-            self.sel_day = d;
-            self.pin_hour = -1;
-        }
     }
     // the pointer rested (hover intent): true = repaint
     pub fn settle(&mut self) -> bool {
-        if self.intent.settle() {
-            self.preview();
-            return true;
-        }
-        false
+        self.intent.settle()
     }
     pub fn click(&mut self, cfg: &mut Cfg, wx: &Value) -> bool {
         let Some(p) = self.ptr else { return false };
@@ -1231,7 +1257,7 @@ impl Wx {
                 let n = self.range(wx, cfg).len();
                 if let Some(i) = self.tl_at(n, self.ptr) {
                     self.pin_hour = if self.pin_hour == i as i32 { -1 } else { i as i32 };
-                    self.pinned = self.pin_hour >= 0;
+                    self.pinned = self.pin_hour >= 0 || self.sel_day > 0;
                 }
             }
             Some(Hit::Day(d)) => {
@@ -1334,10 +1360,7 @@ fn tab_w(t: &mut Text, label: &str) -> f32 {
 fn tab(c: &mut Canvas, t: &mut Text, x: f32, y: f32, icon: &str, label: &str, on: bool, hovered: bool, col: Rgba) {
     let w = tab_w(t, label);
     if on || hovered {
-        rect(c, x, y, w, 26.0, 13.0, WHITE.alpha(if on { 0.15 } else { 0.08 }));
-    }
-    if on {
-        border(c, x, y, w, 26.0, 13.0, 1.0, WHITE.alpha(0.16));
+        rect(c, x, y, w, 26.0, 13.0, if on { WHITE.alpha(0.09) } else { WHITE.alpha(0.05) });
     }
     c.icon(t, x + 9.0 + 7.0, y + 13.0, icon, 13.0, if on { col } else { FG2 });
     let sty = st(12.0, 600.0).tnum();
@@ -1518,6 +1541,26 @@ mod tests {
     }
 
     // the sun's details pinned by a click: they close on the next click and 20 s after the pointer left
+    // the pointer moving and resting anywhere leaves the card's subject alone
+    #[test]
+    fn hover_changes_no_content() {
+        let mut w = Wx::new();
+        w.last_n = 25;
+        w.hits = vec![(300.0, 10.0, 200.0, 25.0, Hit::Day(1)), (20.0, 150.0, 508.0, 96.0, Hit::Timeline), (400.0, 110.0, 30.0, 26.0, Hit::Sun), (440.0, 110.0, 30.0, 26.0, Hit::Moon)];
+        for p in [(350.0, 20.0), (200.0, 180.0), (410.0, 120.0), (450.0, 120.0), (5.0, 5.0)] {
+            w.motion(Some(p));
+            w.intent.engaged = true;
+            w.settle();
+            w.motion(Some((p.0 + 1.0, p.1)));
+            assert_eq!((w.sel_day, w.pin_hour, w.pop_pin), (0, -1, ""), "{p:?}");
+        }
+        // a click still does it
+        w.motion(Some((350.0, 20.0)));
+        assert!(w.click(&mut Cfg::load(), &Value::Null));
+        assert_eq!(w.sel_day, 1);
+        w.motion(Some((200.0, 180.0)));
+        assert_eq!(w.sel_day, 1);
+    }
     #[test]
     fn pinned_details_close() {
         let mut w = Wx::new();

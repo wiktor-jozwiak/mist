@@ -4,7 +4,53 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Added
+- Files: USB sticks, SD cards and external disks (UDisks2). An unmounted volume is listed under "This computer", a
+  click mounts and opens it; a mounted one has an eject button that unmounts every volume of the drive and powers it
+  off. Encrypted (LUKS) volumes are not listed yet. Test `t-usb.sh`.
+- Bluetooth pairing agent in the shell: devices that need a PIN or a code (keyboards, phones, older headsets) can
+  be paired. A sheet asks for the PIN, shows the code to type on the device, or asks to confirm it (with a click,
+  never Enter); incoming requests are asked about too and rejected while the screen is locked. Tests
+  `t-btagent.sh` and `cargo test -p mist-ui btagent`.
+- Settings > Aktualizacje installs a new Mist release, not only shows it. A tarball install in `~/.local` is
+  downloaded, checked (SHA-256) and swapped in without root, the old version comes back if anything fails; a clean
+  checkout on `main` pulls and builds in a terminal; the Arch package goes through `makepkg`. A checkout with local
+  changes is never touched, other packages get the release page. Then one button restarts the shell and Settings.
+  The same from a terminal: `scripts/update.sh install <version>`, `scripts/update.sh rollback` (release installs).
+  Tests `t-update.sh`, `t-update-ui.sh`.
+
+
+### Changed
+- README rewritten (and its translations), new logo and social preview, all pictures rendered again from the
+  current build; `docs/img/wallpapers.sh` (new) draws the sheet of live wallpapers, the theme picture shows the
+  Settings window in each theme.
+- Live wallpapers redrawn: 15 landscapes in a new shader (`shaders/scenic.frag`): above the clouds (follows the real
+  sun and moon), Milky Way over a lake, nebula, spiral galaxy, ocean and meadow at sunset, forest in the mist, rain on
+  a window, winter cabin, fireflies, Earth from orbit, city by the water, threads of light, storm at sea, synthwave.
+  "Za oknem" uses them for rain, snow, fog and clear nights.
+- All fairy tales redrawn (`shaders/toon.frag`): castle above the clouds, floating islands, whale in the clouds, fox and
+  aurora, mushroom village, balloons, lighthouse, cat over the old town, koi pond, owl and moon.
+- Eight "Żywe" scenes redrawn (`shaders/vivid.frag`): campfire, fireworks, aurora lake, lanterns, sakura, night train,
+  black hole, hyperspace. The previous aurora lake stays as its own wallpaper, "Zorza klasyczna".
+- Live wallpapers compile only the scene that is shown, so the first start of one takes about a second at most.
+- Island: a click on the pill opens its own card (a second click closes it) instead of the calendar panel; the
+  calendar opens from a button in that card. A click counts only when pressed and let go on the same thing, so a
+  notification that leaves or a card that opens under the pointer no longer turns it into another action; side
+  buttons do nothing. A pointer passing over the pill opens nothing, it has to rest there. A click on a track
+  toast opens the player. Moving the pointer over the same thing does not redraw the island. Test `t-island.sh`.
+
+### Removed
+- 44 weak live wallpapers (colour blobs, abstract patterns, flat cartoons, recoloured doubles) and the shader code of every scene no
+  longer used. A removed one that was set falls back to "Nad chmurami".
+
 ### Fixed
+- A Bluetooth device is marked as trusted only after it has paired, not before the attempt.
+- `serde_json` 1.0.157 (RUSTSEC-2026-0649, -0650, -0659).
+- Restarting the shell while the wallpaper gallery was open left its preview above the bar and the desktop widgets.
+- `mist-wall` draws at low GPU priority (`EGL_IMG_context_priority`): a heavy live wallpaper no longer holds up
+  windows and the compositor.
+- Wallpaper gallery: thumbnails of live wallpapers are refreshed after the scenes change, also when the gallery was
+  opened before, and are smoother.
 - OpenGL ES 2.0 GPUs (Mali-400 with lima): `mist-try` no longer stops with `NoAvailablePixelFormat`; the glass blur,
   which needs OpenGL ES 3.0, is off there. Screenshots, screen sharing through shared memory and the `shot` commands
   read the picture without pixel buffer objects there.

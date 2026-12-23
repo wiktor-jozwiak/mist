@@ -99,9 +99,16 @@ fn progress(start: Instant, d: Duration, now: Instant) -> f64 {
     ease(now.saturating_duration_since(start).as_secs_f64() / d.as_secs_f64())
 }
 
+/// comp.conf `animations off` (reduced motion); MIST_COMP_ANIM=0 stays a second, stronger switch.
+static CONF_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_enabled(on: bool) {
+    CONF_OFF.store(!on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn enabled() -> bool {
     thread_local!(static ON: bool = std::env::var("MIST_COMP_ANIM").map_or(true, |v| v != "0"));
-    ON.with(|o| *o)
+    !CONF_OFF.load(std::sync::atomic::Ordering::Relaxed) && ON.with(|o| *o)
 }
 
 impl Anims {

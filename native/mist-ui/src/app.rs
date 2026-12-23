@@ -269,6 +269,7 @@ pub struct App {
     pub media_tx: std::sync::mpsc::Sender<crate::media::Cmd>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     island_dirty: bool,
+    island_cursor: (u32, Option<bool>), // the serial of the pointer's enter, the hand shown
     island_eq_dirty: bool, // only the equalizer moved (Island::eq_frame)
     last_minute: i64,
     pos_tick: Instant,
@@ -282,6 +283,8 @@ pub struct App {
     pub tx: Option<calloop::channel::Sender<Msg>>,
     polkit: Option<(crate::polkit::Sheet, LayerSurface, bool, bool, Canvas)>,
     polkit_queue: Vec<crate::polkit::Begin>,
+    bt: Option<(crate::btagent::Sheet, LayerSurface, bool, bool, Canvas)>,
+    bt_queue: Vec<crate::btagent::Ask>,
     pane: Option<PaneSurf>,
     pane_ptr: (f32, f32),
     notif_hidden: std::collections::HashMap<String, i64>,
@@ -346,6 +349,7 @@ impl App {
             media_tx,
             keyboard: None,
             island_dirty: true,
+            island_cursor: (0, None),
             island_eq_dirty: false,
             last_minute: 0,
             pos_tick: Instant::now(),
@@ -358,6 +362,8 @@ impl App {
             tx: None,
             polkit: None,
             polkit_queue: Vec::new(),
+            bt: None,
+            bt_queue: Vec::new(),
             pane: None,
             pane_ptr: (0.0, 0.0),
             notif_hidden: std::collections::HashMap::new(),
@@ -556,7 +562,7 @@ impl App {
     // the slow tick's period: 250 ms while something it times is pending, else 1 s (minute, watchers, carousel)
     pub fn slow_period(&self) -> Duration {
         let ringing = { let s = self.phone.st.lock().unwrap(); s.ringing() || s.call().is_some() };
-        let busy = self.thumb.is_some() || self.polkit.is_some() || self.pane.is_some() || self.island.pending() || self.desk.wx.pending() || ringing;
+        let busy = self.thumb.is_some() || self.polkit.is_some() || self.bt.is_some() || self.pane.is_some() || self.island.pending() || self.desk.wx.pending() || ringing;
         Duration::from_millis(if busy { 250 } else { 1000 })
     }
 
@@ -724,6 +730,7 @@ impl App {
         self.draw_desk();
         count("wake_us", t0.elapsed().as_micros() as u64);
         self.draw_polkit();
+        self.draw_bt();
         self.draw_pane();
         self.draw_thumb();
     }
@@ -1390,6 +1397,99 @@ impl App {
         }
     }
 
+    // ---------------------------------------------------------------- bluetooth pairing sheet
+    fn on_bt(&mut self, ev: crate::btagent::Ev) {
+        use crate::btagent::{Ev, Kind};
+        match ev {
+            Ev::Ask(a) => {
+                // nothing is paired from behind the lock screen (a dropped reply = rejected)
+                if crate::idle::Idle::locked() {
+                    return;
+                }
+                match self.bt.as_mut() {
+                    // the same code again (BlueZ repeats it on every key typed on the device)
+                    Some(p) if p.0.req.path == a.path && p.0.req.kind == a.kind && matches!(a.kind, Kind::Show(_)) => {}
+                    // a shown code gives way to the next request for that device
+                    Some(p) if p.0.req.path == a.path && matches!(p.0.req.kind, Kind::Show(_)) => {
+                        self.bt = None;
+                        self.bt_open(a);
+                    }
+                    Some(_) => self.bt_queue.push(a),
+                    None => self.bt_open(a),
+                }
+            }
+            Ev::Cancel => {
+                self.bt_queue.clear();
+                self.bt = None;
+            }
+            Ev::Paired(path) => {
+                if self.bt.as_ref().is_some_and(|p| p.0.req.path == path && matches!(p.0.req.kind, Kind::Show(_))) {
+                    self.bt_close();
+                }
+            }
+        }
+    }
+    fn bt_open(&mut self, a: crate::btagent::Ask) {
+        let Some(tx) = self.tx.clone() else { return };
+        // the focused monitor
+        let name = self.hypr.monitors.iter().find(|m| m.2 == self.hypr.focused_ws).map(|m| m.1.clone()).unwrap_or(primary_monitor().into());
+        let outs = self.outs();
+        let Some((o, _)) = outs.iter().find(|(_, n)| *n == name).or(outs.first()) else { return };
+        let surface = self.compositor.create_surface(&self.qh);
+        let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("mist-session"), Some(o));
+        layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        layer.set_exclusive_zone(-1);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        layer.commit();
+        let sheet = crate::btagent::Sheet::new(a);
+        if matches!(sheet.req.kind, crate::btagent::Kind::Show(_)) {
+            crate::btagent::watch_paired(sheet.req.path.clone(), sheet.closed.clone(), tx);
+        }
+        self.bt = Some((sheet, layer, false, true, Canvas::new(1, 1)));
+    }
+    fn bt_close(&mut self) {
+        self.bt = None;
+        if !self.bt_queue.is_empty() {
+            let a = self.bt_queue.remove(0);
+            self.bt_open(a);
+        }
+    }
+    fn draw_bt(&mut self) {
+        let Some(p) = self.bt.as_mut() else { return };
+        if !p.2 || !p.3 {
+            return;
+        }
+        p.3 = false;
+        let mut c = std::mem::replace(&mut p.4, Canvas::new(1, 1));
+        p.0.paint(&mut c, &mut self.text);
+        Self::commit(&mut self.pool, &p.1, &c);
+        p.4 = c;
+    }
+    fn bt_key(&mut self, ev: &KeyEvent) {
+        let Some(p) = self.bt.as_mut() else { return };
+        p.3 = true;
+        match ev.keysym {
+            // yes / no questions take a click: a stray Enter must not let a device in
+            Keysym::Return | Keysym::KP_Enter => {
+                if p.0.input() && p.0.accept() {
+                    self.bt_close();
+                }
+            }
+            Keysym::Escape => {
+                p.0.cancel();
+                self.bt_close();
+            }
+            Keysym::BackSpace => {
+                p.0.typed.pop();
+            }
+            _ => {
+                if let Some(t) = &ev.utf8 {
+                    p.0.key_text(t);
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- desktop
     fn draw_desk(&mut self) {
         DRAWS.with(|d| *d.borrow_mut().entry("wake").or_insert(0) += 1); // every loop wakeup, not a desktop paint (stage/card count those)
@@ -1612,13 +1712,16 @@ impl App {
         use crate::island::Hit as IH;
         let (x, y) = (e.position.0 as f32, e.position.1 as f32);
         let mode = self.island_mode();
+        let was = (self.island.hover, self.island.hover_hit.clone());
+        let motion = matches!(e.kind, PointerEventKind::Motion { .. });
         match e.kind {
             PointerEventKind::Enter { serial } => {
                 crate::snap::keep_below_bar();
-                let shape = if mode == "idle" || mode == "glance" || self.island.ev.as_ref().map(|e| e.act != crate::island::Act::None).unwrap_or(false) { wp_cursor_shape_device_v1::Shape::Pointer } else { wp_cursor_shape_device_v1::Shape::Default };
-                self.set_cursor(serial, shape);
+                self.island_cursor = (serial, None);
                 self.island.set_hover(true, mode);
+                self.island.hover_move(x, y);
                 self.island.hover_hit = self.island_hit(x, y);
+                self.island_shape(mode);
             }
             PointerEventKind::Leave { .. } => {
                 self.island.set_hover(false, mode);
@@ -1627,13 +1730,17 @@ impl App {
             PointerEventKind::Motion { .. } => {
                 let inside = self.island_in_shape(x, y);
                 self.island.set_hover(inside, mode);
+                self.island.hover_move(x, y);
                 self.island.hover_hit = self.island_hit(x, y);
+                self.island_shape(mode);
                 if self.island.seek_drag.is_some() {
                     let (a, b) = self.island.seek_track(self.island.w.to);
                     self.island.seek_drag = Some(((x - a) / (b - a)).clamp(0.0, 1.0));
                 }
             }
             PointerEventKind::Press { button, .. } => {
+                let hit = if self.island_in_shape(x, y) { self.island_hit(x, y) } else { None };
+                self.island.press(button, hit, mode);
                 if button == BTN_LEFT && self.island_hit(x, y) == Some(IH::Seek) {
                     let (a, b) = self.island.seek_track(self.island.w.to);
                     self.island.seek_drag = Some(((x - a) / (b - a)).clamp(0.0, 1.0));
@@ -1647,7 +1754,9 @@ impl App {
                     self.island_dirty = true;
                     return;
                 }
-                self.island_click(button, x, y, mode);
+                if self.island_in_shape(x, y) && self.island.release(button, &self.island_hit(x, y), mode) {
+                    self.island_click(button, x, y, mode);
+                }
             }
             PointerEventKind::Axis { vertical, .. } => {
                 let dy = if vertical.discrete != 0 { vertical.discrete as f64 } else { vertical.absolute };
@@ -1662,7 +1771,21 @@ impl App {
                 }
             }
         }
-        self.island_dirty = true;
+        // a motion over the same thing changes nothing on screen
+        if !motion || self.island.seek_drag.is_some() || was != (self.island.hover, self.island.hover_hit.clone()) {
+            self.island_dirty = true;
+        }
+    }
+
+    // the hand over what a click does something to; sent only when it changes
+    fn island_shape(&mut self, mode: &str) {
+        use wp_cursor_shape_device_v1::Shape;
+        let hand = self.island.hover_hit.is_some() || matches!(mode, "idle" | "track") || self.island.ev.as_ref().map(|e| e.view == mode && e.act != crate::island::Act::None).unwrap_or(false);
+        let (serial, last) = self.island_cursor;
+        if last != Some(hand) {
+            self.island_cursor.1 = Some(hand);
+            self.set_cursor(serial, if hand { Shape::Pointer } else { Shape::Default });
+        }
     }
 
     fn island_click(&mut self, button: u32, x: f32, y: f32, mode: &str) {
@@ -1680,6 +1803,9 @@ impl App {
             } else if self.island.timer_on() {
                 self.island.timer_stop();
             }
+            return;
+        }
+        if button != BTN_LEFT {
             return;
         }
         if let Some(h) = self.island_hit(x, y) {
@@ -1701,6 +1827,10 @@ impl App {
                 }
                 IH::Chip => self.island.next_player(),
                 IH::Seek => {}
+                IH::Agenda => {
+                    self.island.collapse();
+                    self.ui_toggle("calendar", primary_monitor());
+                }
                 IH::Music => {
                     // a click on the art / EQ opens the player at once (no hover delay)
                     if p.is_some() {
@@ -1756,9 +1886,12 @@ impl App {
         if !self.island_in_shape(x, y) {
             return;
         }
-        if mode == "idle" || mode == "glance" {
-            self.ui_toggle("calendar", primary_monitor());
-        } else if mode != "player" && mode != "call" {
+        // the calendar is open: a click on the pill puts it away
+        if mode == "idle" && self.pane.as_ref().map(|p| p.p.name() == "calendar").unwrap_or(false) {
+            self.pane_close();
+            return;
+        }
+        if self.island.tap(mode) == crate::island::Tap::Event {
             if let Some(e) = self.island.ev.clone() {
                 self.island_act(&e);
             }
@@ -2094,6 +2227,14 @@ impl App {
                     p.0.cancel();
                 }
                 self.polkit_close();
+                String::new()
+            }
+            ("bt", "state") => self.bt.as_ref().map(|p| format!("open {:?} queue {}", p.0.req.kind, self.bt_queue.len())).unwrap_or("closed".into()),
+            ("bt", "cancel") => {
+                if let Some(p) = self.bt.as_mut() {
+                    p.0.cancel();
+                }
+                self.bt_close();
                 String::new()
             }
             ("ui", "stats") => DRAWS.with(|d| format!("{:?} fades {} dock {} hide {} show {} island {} wall {} desk {} {}", d.borrow(), self.fades.iter().any(|f| f.4.elapsed().as_secs_f32() * 1000.0 < FADE), self.dock.animating(), self.dock_hide_at.is_some(), self.dock_show_at.is_some(), self.island.animating(), self.wall.busy(), self.desk.fx.running(), self.desk.wx.fx.running())),
@@ -2495,6 +2636,37 @@ impl App {
             }
             return;
         }
+        if self.bt.as_ref().map(|p| p.1.wl_surface() == &e.surface).unwrap_or(false) {
+            let (x, y) = (e.position.0 as f32, e.position.1 as f32);
+            let p = self.bt.as_mut().unwrap();
+            match e.kind {
+                PointerEventKind::Enter { serial } => {
+                    self.desk_serial = serial;
+                    self.set_cursor(serial, wp_cursor_shape_device_v1::Shape::Default);
+                }
+                PointerEventKind::Motion { .. } => {
+                    let h = p.0.hit(x, y);
+                    if h != p.0.hover {
+                        p.0.hover = h;
+                        p.3 = true;
+                    }
+                }
+                PointerEventKind::Release { button, .. } if button == BTN_LEFT => match p.0.hit(x, y) {
+                    Some(0) => {
+                        p.0.cancel();
+                        self.bt_close();
+                    }
+                    Some(1) => {
+                        if p.0.accept() {
+                            self.bt_close();
+                        }
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+            return;
+        }
         if self.polkit.as_ref().map(|p| p.1.wl_surface() == &e.surface).unwrap_or(false) {
             let (x, y) = (e.position.0 as f32, e.position.1 as f32);
             let p = self.polkit.as_mut().unwrap();
@@ -2823,6 +2995,11 @@ pub fn wall_accent(tx: Option<calloop::channel::Sender<Msg>>) {
     });
 }
 
+// (focus history place, fullscreen mode) of one workspace's windows: is the last used one fullscreen?
+fn fullscreen_on_top(windows: impl Iterator<Item = (i64, i64)>) -> bool {
+    windows.min_by_key(|w| w.0).is_some_and(|w| w.1 == 2)
+}
+
 // settings.json "dnd_auto": {"hours": "22:00-07:00" | "", "fullscreen": true, "sharing": true}
 pub fn dnd_cfg() -> (Option<(u32, u32)>, bool, bool) {
     let p = format!("{}/.config/mist/settings.json", std::env::var("HOME").unwrap_or_default());
@@ -2891,7 +3068,7 @@ impl App {
         // the island draws none of these (its frame is ~0.1-0.5 ms): Stats alone came every 2 s, the same Audio
         // state again on every pactl stream event; Hypr only for fullscreen (checked in its arm)
         let island_too = match &m {
-            Msg::Stats(..) | Msg::Tray(..) | Msg::Pins | Msg::Cursor(..) | Msg::Wall(..) | Msg::WinThumb(..) | Msg::Lock | Msg::IdleCfg | Msg::Polkit(..) | Msg::Net(..) | Msg::Bt(..) | Msg::Hypr(..) => false,
+            Msg::Stats(..) | Msg::Tray(..) | Msg::Pins | Msg::Cursor(..) | Msg::Wall(..) | Msg::WinThumb(..) | Msg::Lock | Msg::IdleCfg | Msg::Polkit(..) | Msg::BtAgent(..) | Msg::Net(..) | Msg::Bt(..) | Msg::Hypr(..) => false,
             Msg::Audio(a) => *a != self.island.audio,
             _ => true,
         };
@@ -2910,6 +3087,7 @@ impl App {
             Msg::Tray(..) => "Tray",
             Msg::Pins => "Pins",
             Msg::ConfErr(..) => "ConfErr",
+            Msg::BtAgent(..) => "BtAgent",
             Msg::Ipc(..) => "Ipc",
             Msg::Note(..) => "Note",
             Msg::Phone2(..) => "Phone2",
@@ -2938,9 +3116,10 @@ impl App {
             Msg::Hypr(h) => {
                 self.hypr = h;
                 self.dock_rebuild();
-                // only real fullscreen (mode 2) on the island's monitor hides the idle pill
+                // only real fullscreen (mode 2) on the island's monitor hides the idle pill, and only while it is
+                // the window last used there: Alt+Tab to another one ends it (and the automatic quiet)
                 let mon = self.hypr.monitors.iter().find(|m| m.1 == primary_monitor()).map(|m| m.2);
-                let fs = self.hypr.clients.iter().any(|c| Some(c.ws_id) == mon && c.fullscreen == 2);
+                let fs = fullscreen_on_top(self.hypr.clients.iter().filter(|c| Some(c.ws_id) == mon).map(|c| (c.focus, c.fullscreen)));
                 if fs != self.island.fullscreen {
                     self.island.fullscreen = fs;
                     self.island_dirty = true;
@@ -3010,6 +3189,7 @@ impl App {
                 self.idle_hold();
             }
             Msg::Polkit(ev) => self.on_polkit(ev),
+            Msg::BtAgent(ev) => self.on_bt(ev),
             Msg::Shot(f) => self.thumb_show(f),
             Msg::ShotFrozen(f, scr, copy) => match crate::shot::Region::new(f.clone(), copy) {
                 Some(r) => self.pane_open_box(Box::new(r), &scr),
@@ -3109,6 +3289,11 @@ impl App {
                 }
                 let (c, nl) = d.split_once(',').unwrap_or(("0", "1"));
                 self.island.on_sys(&serde_json::json!({"t": "lock", "caps": c == "1", "num": nl == "1", "init": first}));
+                self.island_dirty = true;
+            }
+            // mist-comp sticky keys: the modifiers latched now ("shift,ctrl", empty when none)
+            Msg::HyprEv(n, d) if n == "stickykeys" => {
+                self.island.on_sys(&serde_json::json!({"t": "sticky", "keys": d}));
                 self.island_dirty = true;
             }
             // mist-comp: a desktop layer under windows (OUTPUT,NAMESPACE,COVERED,FULLSCREEN)
@@ -3214,6 +3399,17 @@ impl LayerShellHandler for App {
                 }
                 p.configured = true;
                 p.dirty = true;
+                return;
+            }
+        }
+        if let Some(p) = self.bt.as_mut() {
+            if &p.1 == l {
+                let (w, h) = (c.new_size.0.max(1), c.new_size.1.max(1));
+                if p.4.pm.width() != w || p.4.pm.height() != h {
+                    p.4 = Canvas::new(w, h);
+                }
+                p.2 = true;
+                p.3 = true;
                 return;
             }
         }
@@ -3326,6 +3522,10 @@ impl KeyboardHandler for App {
             self.polkit_key(&ev);
             return;
         }
+        if self.bt.is_some() {
+            self.bt_key(&ev);
+            return;
+        }
         if let Some(p) = self.pane.as_mut() {
             let mut cx = crate::pane::Ctx { t: &mut self.text, cal: &self.island.calendar, icons: &mut self.icons, imgs: &mut self.imgs, apps: &self.apps, notif_hidden: &mut self.notif_hidden, ctrl: self.ctrl, shift: self.shift, st: &self.st, players: &self.island.players, phone_name: &self.island.phone_name, wx: &self.desk.weather };
             let a = p.p.key(&ev, &mut cx);
@@ -3417,6 +3617,13 @@ pub fn tick_interval() -> Duration {
 
 #[cfg(test)]
 mod dnd_tests {
+    #[test]
+    fn fullscreen_counts_while_last_used() {
+        use super::fullscreen_on_top;
+        assert!(fullscreen_on_top([(3, 0), (1, 2)].into_iter()));
+        assert!(!fullscreen_on_top([(0, 1), (1, 2)].into_iter()));
+        assert!(!fullscreen_on_top(std::iter::empty()));
+    }
     #[test]
     fn quiet_hours() {
         let h = super::dnd_hours("22:00-07:00").unwrap();

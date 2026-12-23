@@ -28,15 +28,17 @@ use crate::{
     CalloopData, MistComp,
 };
 
-/// The `hyprctl` command line: flags (-j, --batch is not supported), a request and its arguments, sent to the
+/// The `hyprctl` command line: flags (-j, --batch "a ; b"), a request and its arguments, sent to the
 /// compatibility socket of $HYPRLAND_INSTANCE_SIGNATURE (else the newest one); prints the answer.
 pub fn cli(args: &[String]) -> i32 {
     let mut json = false;
+    let mut is_batch = false;
     let mut words: Vec<&str> = Vec::new();
     for a in args {
         match a.as_str() {
             "-j" | "--json" => json = true,
             "-q" | "--quiet" => {}
+            "--batch" => is_batch = true,
             w => words.push(w),
         }
     }
@@ -54,7 +56,12 @@ pub fn cli(args: &[String]) -> i32 {
         eprintln!("hyprctl: no compositor socket in {rt}/hypr");
         return 1;
     };
-    let req = format!("{}{cmd}{}{}", if json { "j/" } else { "" }, if rest.is_empty() { "" } else { " " }, rest.join(" "));
+    let j = if json { "j/" } else { "" };
+    let req = if is_batch {
+        format!("[[BATCH]]{}", batch(&words.join(" ")).map(|c| format!("{j}{c}")).collect::<Vec<_>>().join(";"))
+    } else {
+        format!("{j}{cmd}{}{}", if rest.is_empty() { "" } else { " " }, rest.join(" "))
+    };
     let Ok(mut s) = UnixStream::connect(format!("{rt}/hypr/{sig}/.socket.sock")) else {
         eprintln!("hyprctl: cannot connect to {sig}");
         return 1;
@@ -217,7 +224,8 @@ fn client_json(state: &MistComp, w: &Window, hidden_loc: Option<smithay::utils::
     let d = data(w);
     let pid = state.window_pid(w).unwrap_or(-1);
     let focus = state.focus_history.iter().position(|a| *a == d.addr.get()).map(|i| i as i64).unwrap_or(99);
-    let full = if d.restore.borrow().is_some() { 1 } else { 0 };
+    // Hyprland's numbers, which the shell reads: 2 fullscreen, 1 maximized, 0 neither
+    let full = fullscreen_code(crate::wm::is_fullscreen(w), d.restore.borrow().is_some());
     let class = app_id(w);
     let t = title(w);
     json!({
@@ -230,8 +238,21 @@ fn client_json(state: &MistComp, w: &Window, hidden_loc: Option<smithay::utils::
     })
 }
 
+fn fullscreen_code(fullscreen: bool, resized: bool) -> u8 {
+    if fullscreen { 2 } else { resized as u8 }
+}
+
+fn batch(list: &str) -> impl Iterator<Item = &str> {
+    // no nesting: a batch inside a batch is dropped
+    list.split(';').map(str::trim).filter(|c| !c.is_empty() && !c.starts_with("[[BATCH]]"))
+}
+
 fn answer(state: &mut MistComp, req: &str) -> String {
-    // hyprctl may send flags first: "j/clients", "[[BATCH]]..."
+    // `hyprctl --batch`: "[[BATCH]]a ; b", one answer per command (split at every ';', as Hyprland does)
+    if let Some(list) = req.strip_prefix("[[BATCH]]") {
+        return batch(list).map(|c| answer(state, c)).collect::<Vec<_>>().join("\n\n\n");
+    }
+    // hyprctl may send flags first: "j/clients"
     let (json_mode, cmd) = match req.split_once('/') {
         Some((flags, rest)) => (flags.contains('j'), rest),
         None => (false, req),
@@ -481,6 +502,16 @@ fn dispatch(state: &mut MistComp, args: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fullscreen_is_two_as_in_hyprland() {
+        assert_eq!([super::fullscreen_code(true, true), super::fullscreen_code(false, true), super::fullscreen_code(false, false)], [2, 1, 0]);
+    }
+
+    #[test]
+    fn batch_splits_and_skips_empty() {
+        assert_eq!(super::batch("monitors ; clients;; [[BATCH]]x ").collect::<Vec<_>>(), ["monitors", "clients"]);
+    }
+
     use super::*;
 
     #[test]

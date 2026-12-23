@@ -1,10 +1,10 @@
 #!/bin/sh
-# Rebuilds the README's gallery (docs/img/panels/*.webp) and the theme strip (docs/img/themes.webp). Every shot
-# is rendered offscreen on a 1920 x 1080 monitor over the dunes wallpaper and cut to the same 16:10 frame
+# Rebuilds the README's gallery (docs/img/panels/*.webp) and the theme sheet (docs/img/themes.webp). Every shot
+# is rendered offscreen on a 1920 x 1080 monitor over the forest in the mist wallpaper and cut to the same 16:10 frame
 # (1280 x 800) around what it shows, so the README's grid lines up. Demo data, an English session and a demo
 # home (a made-up user, demo files): no notifications, clipboard, account or host names.
 # Needs mist-ui-bin / mist-wall-bin (or $MIST_UI / $MIST_WALL), ImageMagick.
-#   docs/img/panels.sh [outdir]          the gallery; the theme strip goes to outdir/../themes.webp
+#   docs/img/panels.sh [outdir]          the gallery; the theme sheet goes to outdir/../themes.webp
 set -eu
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$repo/docs/img/panels}
@@ -32,10 +32,10 @@ for f in "Q3 report.pdf:180000" "Budget 2026.ods:42000" "Notes.md:2100" "Slides.
 done
 export LANG=en_US.UTF-8 MIST_LANG=en USER=alex HOME="$h"
 
-"$wall" --png "$w/bg.ppm" dunes 1920 1080 >/dev/null 2>&1
-"$wall" --png "$w/thumb.ppm" dunes 640 360 >/dev/null 2>&1
-magick "$w/thumb.ppm" "$h/.cache/mist/thumbs/live_dunes.png"
-echo '{"live": "dunes"}' >"$h/.config/mist/wallpaper.json"
+"$wall" --png "$w/bg.ppm" mist 1920 1080 >/dev/null 2>&1
+"$wall" --png "$w/thumb.ppm" mist 640 360 >/dev/null 2>&1
+magick "$w/thumb.ppm" "$h/.cache/mist/thumbs/live_mist.png"
+echo '{"live": "mist"}' >"$h/.config/mist/wallpaper.json"
 # Hyprland's blur under the glass (layer rule ignore_alpha 0.25; blur size 5, 3 passes ~ a 18 px gaussian, its
 # default brightness 0.82 / contrast 0.89)
 magick "$w/bg.ppm" -blur 0x18 -brightness-contrast -8x-6 "$w/bgblur.png"
@@ -83,34 +83,27 @@ TH=50 shot start # over its own dimmed screen
 win settings "$w/settings.png"
 "$ui" files --png "$w/files.png" "$h/Documents" 1100x690 >/dev/null 2>&1
 win files "$w/files.png"
-# the player's controls over a frame of the aurora wallpaper (the video plane is under the window)
+# the player's controls over a frame of the aurora lake wallpaper (the video plane is under the window)
 "$ui" player --png "$w/player.png" video 1100x690 >/dev/null 2>&1
-"$wall" --png "$w/frame.ppm" aurora 1100 690 >/dev/null 2>&1
+"$wall" --png "$w/frame.ppm" auroralake 1100 690 >/dev/null 2>&1
 magick "$w/frame.ppm" "$w/player.png" -composite \
     \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "roundrectangle 0,0 1099,689 12,12" \) \
     -alpha off -compose CopyOpacity -composite "$w/player-f.png"
 win player "$w/player-f.png"
 
-# the theme strip: the control centre in every theme, side by side on one strip of wallpaper
+# the theme sheet: the Settings window (surfaces and accent of each theme), four to a row
 i=0
-for t in mist catppuccin nord gruvbox tokyonight rosepine dracula; do
-    MIST_THEME=$t "$ui" --pane-png control 1920 1080 "$w/t.png" >/dev/null 2>&1
-    g=$(magick "$w/t.png" -alpha extract -threshold 3% -format '%@' info:)
-    magick "$w/bgblur.png" "$w/t.png" -composite -crop "$g" +repage -resize 400x "$w/th-$i.png"
+set --
+font=$(fc-match -f '%{file}' 'SF Pro Text:style=Medium')
+for t in "mist:Mist" "catppuccin:Catppuccin" "nord:Nord" "gruvbox:Gruvbox" "tokyonight:Tokyo Night" "rosepine:Rosé Pine" "dracula:Dracula"; do
+    MIST_THEME=${t%%:*} "$ui" settings --png "$w/t.png" personalization 1100x690 >/dev/null 2>&1
+    magick "$w/t.png" -resize 620x389! \
+        \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "roundrectangle 0,0 619,388 12,12" \) \
+        -alpha off -compose CopyOpacity -composite -compose over -background none -gravity north -extent 620x441 \
+        -font "$font" -pointsize 28 -fill '#8d93a5' -gravity south -annotate +0+6 "${t#*:}" "$w/th-$i.png"
+    set -- "$@" "$w/th-$i.png"
     i=$((i + 1))
 done
-th=$(magick identify -format %h "$w/th-0.png")
-magick "$w/bg.ppm" -resize 3000x -gravity center -crop "3000x$((th + 120))+0+0" +repage "$w/strip.png"
-font=$(fc-match -f '%{file}' 'SF Pro Text:style=Medium')
-x=40
-k=0
-for t in Mist Catppuccin Nord Gruvbox "Tokyo Night" "Rosé Pine" Dracula; do
-    magick "$w/strip.png" "$w/th-$k.png" -geometry +$x+40 -composite \
-        -font "$font" -pointsize 26 -fill '#ffffffd8' -gravity northwest -annotate +$((x + 4))+$((th + 58)) "$t" "$w/strip.png"
-    x=$((x + 420))
-    k=$((k + 1))
-done
-magick "$w/strip.png" -crop "$((x + 20))x$((th + 120))+0+0" +repage -resize 1600x \
-    \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "roundrectangle 0,0 %[fx:w-1],%[fx:h-1] 22,22" \) \
-    -alpha off -compose CopyOpacity -composite -strip -quality 90 "$out/../themes.webp"
+magick montage "$@" -background none -geometry +10+10 -tile 4x "$w/sheet.png"
+magick "$w/sheet.png" -resize 1600x -strip -quality 90 "$out/../themes.webp"
 echo "$out/../themes.webp"

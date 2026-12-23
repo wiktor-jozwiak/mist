@@ -166,9 +166,7 @@ impl XdgShellHandler for MistComp {
         }
         let found = self.win_of(&surface);
         if let Some(w) = found {
-            if crate::wm::data(&w).restore.borrow().is_none() {
-                self.toggle_max(&w, true);
-            }
+            self.set_fullscreen(&w, true);
         }
     }
 
@@ -178,9 +176,7 @@ impl XdgShellHandler for MistComp {
         }
         let found = self.win_of(&surface);
         if let Some(w) = found {
-            if crate::wm::data(&w).restore.borrow().is_some() {
-                self.toggle_max(&w, true);
-            }
+            self.set_fullscreen(&w, false);
         }
     }
 

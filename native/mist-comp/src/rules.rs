@@ -36,6 +36,8 @@ pub struct Rule {
     pub size: Option<Size>,
     pub pip: bool,
     pub game: bool,
+    /// fullscreen and focused: the pointer stays on its monitor (wm.rs game_confine)
+    pub confine: bool,
     pub primary: bool,
     pub no_focus: bool,
     pub dropdown: bool,
@@ -58,7 +60,10 @@ pub fn rule(app: &str, title: &str, x11: bool) -> Rule {
         r.size = Some(Size::MaxMin(0.40, 0.40));
     }
     // a game's real window has a title; the nameless one is its launcher splash
-    r.game = (app.starts_with("steam_app") || app == "gamescope") && !title.is_empty();
+    // Epic games under Proton (Fortnite) are all "steam_proton", as are their launchers: matched by title
+    r.game = (app.starts_with("steam_app") || app == "gamescope" || app == "steam_proton" && title.starts_with("Fortnite")) && !title.is_empty();
+    // vanilla Minecraft is a plain GLFW window: not a "game" (which opens fullscreen), but confined like one
+    r.confine = r.game || app.starts_with("minecraft") && !app.contains("launcher");
     r.primary = r.game || app.ends_with(".exe") || app.contains("launcher") || app == "vesktop" || app == "dev.vencord.Vesktop" || app == "discord";
     r.no_focus = x11 && app.is_empty() && title.is_empty();
     r
@@ -303,6 +308,9 @@ mod tests {
         let game = rule("steam_app_1091500", "Cyberpunk 2077", true);
         assert!(game.game && game.primary);
         assert!(!rule("steam_app_1091500", "", true).game);
+        let mc = rule("minecraft* 1.21.4", "Minecraft* 1.21.4", true);
+        assert!(mc.confine && !mc.game && game.confine && !rule("minecraft-launcher", "x", true).confine);
+        assert!(rule("steam_proton", "Fortnite  ", true).game && !rule("steam_proton", "Epic Games Launcher", true).game);
         assert!(rule("battle.net.exe", "x", true).primary && rule("vesktop", "Discord", false).primary);
         assert!(rule("", "", true).no_focus && !rule("", "", false).no_focus);
         assert_eq!(rule("gedit", "x", false), Rule::default());

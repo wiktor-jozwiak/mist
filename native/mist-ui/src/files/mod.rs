@@ -3,6 +3,7 @@
 // F2 / Del / Ctrl+C/X/V / Ctrl+Z, type-to-select, rubber band, drag and drop, preview pane).
 // `mist-ui-bin files [path | file:// uri | --select file | --portal]`; one process for every window, it also
 // serves the FileChooser portal backend (portal.rs) so "Open…" / "Save…" dialogs of other apps are this window.
+mod disks;
 pub mod fs;
 pub mod portal;
 pub mod smart;
@@ -283,6 +284,9 @@ pub enum Hit {
     TabStrip,
     Place(String),
     Trash,
+    // a removable volume that is not mounted yet / safe removal of its drive
+    Mount(String),
+    Eject(String),
     Tab(usize),
     TabClose(usize),
     NewTab,
@@ -452,6 +456,9 @@ enum Bg {
     FolderInfo { path: String, n: usize, size: u64 },
     Done { win: WinId, msg: String, reload: bool, select: Vec<String> },
     Watch,
+    Disks(Vec<disks::Vol>),
+    Mounted { win: WinId, res: Result<String, String> },
+    Ejected { win: WinId, res: Result<(), String> },
 }
 
 pub struct Files {
@@ -471,6 +478,9 @@ pub struct Files {
     thumb_tick: u64,
     thumb_tx: std::sync::mpsc::Sender<(String, i64, u32, String)>,
     pub drives: Vec<fs::Drive>,
+    pub vols: Vec<disks::Vol>,
+    // the drive being mounted or ejected (one at a time)
+    disk_busy: bool,
     drives_at: Instant,
     pub xdg: HashMap<String, String>,
     pub places: Vec<(String, String, &'static str)>, // name, path, glyph
@@ -552,6 +562,8 @@ impl Files {
             thumb_tick: 0,
             thumb_tx,
             drives: fs::drives(),
+            vols: Vec::new(),
+            disk_busy: false,
             drives_at: Instant::now(),
             xdg: fs::xdg_dirs(),
             places: vec![],
@@ -642,6 +654,10 @@ impl Files {
     fn bind_tx(&mut self, cx: &Cx) {
         if self.tx.is_none() {
             self.tx = Some(cx.tx.clone());
+            let dtx = cx.tx.clone();
+            disks::watch(move |v| {
+                let _ = dtx.send(Box::new(Bg::Disks(v)));
+            });
             THUMB_TX.with(|t| {
                 if let Some(s) = t.borrow().as_ref() {
                     *s.lock().unwrap() = Some(cx.tx.clone());
@@ -1034,6 +1050,33 @@ impl Files {
         } else if top + h - t.scroll > ph - 6.0 {
             t.scroll = top + h - ph + 6.0;
         }
+    }
+
+    // ------------------------------------------------------------ removable disks
+    fn disk(&mut self, wid: WinId, obj: String, eject: bool, cx: &mut Cx) {
+        let Some(tx) = self.tx.clone() else { return };
+        if self.disk_busy {
+            return;
+        }
+        self.disk_busy = true;
+        if eject {
+            // tabs standing on the drive go home: they would keep it busy
+            let mounts: Vec<String> = self.vols.iter().filter(|v| v.drive == obj).filter_map(|v| v.mount.clone()).collect();
+            let on = |p: &str| mounts.iter().any(|m| p == m || p.starts_with(&format!("{m}/")));
+            let away: Vec<(WinId, usize)> = self.wins.iter().flat_map(|w| w.tabs.iter().enumerate().filter(|t| on(&t.1.path)).map(|t| (w.id, t.0))).collect();
+            for (w, i) in away {
+                let active = self.win_mut(w).map(|x| std::mem::replace(&mut x.active, i));
+                self.go(w, &fs::home(), 0, cx);
+                if let (Some(x), Some(a)) = (self.win_mut(w), active) {
+                    x.active = a;
+                }
+            }
+        }
+        let vols = self.vols.clone();
+        let _ = std::thread::Builder::new().name("disk-op".into()).spawn(move || {
+            let m: Box<dyn Any + Send> = if eject { Box::new(Bg::Ejected { win: wid, res: disks::eject(&obj, &vols) }) } else { Box::new(Bg::Mounted { win: wid, res: disks::mount(&obj) }) };
+            let _ = tx.send(m);
+        });
     }
 
     // ------------------------------------------------------------ file operations
@@ -2585,7 +2628,7 @@ impl Files {
                 }
                 let cur = match &newh {
                     Some(Hit::Addr) | Some(Hit::Search) | Some(Hit::PickName) => CursorIcon::Text,
-                    Some(Hit::Place(_)) | Some(Hit::Trash) | Some(Hit::Crumb(_)) => CursorIcon::Pointer,
+                    Some(Hit::Place(_)) | Some(Hit::Trash) | Some(Hit::Mount(_)) | Some(Hit::Eject(_)) | Some(Hit::Crumb(_)) => CursorIcon::Pointer,
                     _ => CursorIcon::Default,
                 };
                 cx.cursor(cur);
@@ -2711,6 +2754,8 @@ impl Files {
                     self.drives = fs::drives();
                 }
             }
+            Hit::Mount(obj) if b == LEFT => self.disk(wid, obj, false, cx),
+            Hit::Eject(drive) if b == LEFT => self.disk(wid, drive, true, cx),
             Hit::Trash => {
                 if b == RIGHT {
                     self.open_menu(wid, x, y, vec![me("Opróżnij kosz", "trash", "", Act::EmptyTrash).danger()], cx);
@@ -3101,6 +3146,29 @@ impl Logic for Files {
         };
         let Ok(b) = m.downcast::<Bg>() else { return };
         match *b {
+            Bg::Disks(v) => {
+                self.vols = v;
+                self.drives = fs::drives();
+                for w in &self.wins {
+                    cx.redraw(w.id);
+                }
+            }
+            Bg::Mounted { win, res } => {
+                self.disk_busy = false;
+                self.drives = fs::drives();
+                match res {
+                    Ok(p) => self.go(win, &p, 0, cx),
+                    Err(e) => self.say(win, &format!("Nie udało się zamontować: {e}"), cx),
+                }
+            }
+            Bg::Ejected { win, res } => {
+                self.disk_busy = false;
+                self.drives = fs::drives();
+                match res {
+                    Ok(()) => self.say(win, "Można bezpiecznie wyjąć dysk", cx),
+                    Err(e) => self.say(win, &format!("Nie udało się wysunąć: {e}"), cx),
+                }
+            }
             Bg::Listed { uid, serial, res, cut } => self.listed(uid, serial, res, cut, cx),
             Bg::Sniffed { uid, serial, types } => self.sniffed(uid, serial, types, cx),
             Bg::Total(t) => {
@@ -3217,7 +3285,7 @@ impl Logic for Files {
 
 impl Files {
     // test hooks (`mist-ui-bin files --test ...`, last window): click x y [n] [right|middle] | key NAME [ctrl] [shift] [alt]
-    // | type TEXT | move x y | dump (state to $XDG_RUNTIME_DIR/mist/files-state.json)
+    // | type TEXT | move x y | eject DRIVE | dump (state to $XDG_RUNTIME_DIR/mist/files-state.json)
     fn test(&mut self, a: &[String], cx: &mut Cx) {
         let Some(wid) = self.wins.last().map(|w| w.id) else { return };
         let f = |i: usize| a.get(i).and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
@@ -3235,6 +3303,8 @@ impl Files {
                 }
             }
             Some("move") => self.event(wid, Ev::Motion(f(1), f(2)), cx),
+            // a fake drive has no line in /proc/self/mounts, so no button to click: eject it by its object path
+            Some("eject") => self.disk(wid, a.get(1).cloned().unwrap_or_default(), true, cx),
             Some("key") => {
                 let name = a.get(1).cloned().unwrap_or_default();
                 let k = match name.as_str() {
@@ -3273,11 +3343,13 @@ impl Files {
                     "sel": t.selected().iter().map(|e| e.name.clone()).collect::<Vec<_>>(), "filter": t.filter,
                     "focus": format!("{:?}", w.focus), "menu": w.menu.as_ref().map(|m| m.entries.iter().map(|e| e.label.clone()).collect::<Vec<_>>()),
                     "ask": w.ask.as_ref().map(|a| a.title.clone()), "toast": w.toast, "rename": w.rename.as_ref().map(|r| r.1.text.clone()),
-                    "addr": w.addr.as_ref().map(|r| r.text.clone()), "icons": t.icons, "kind": t.kind.label(), "deep": t.deep, "pins": self.pins, "preview": self.preview,
+                    "addr": w.addr.as_ref().map(|r| r.text.clone()), "icons": t.icons, "kind": t.kind.label(), "deep": t.deep, "pins": self.pins, "preview": self.preview, "vols": self.vols.iter().map(|v| format!("{} {}", v.name, v.mount.as_deref().unwrap_or("-"))).collect::<Vec<_>>(),
                     "clip": self.clip.len(), "undo": self.undo.len(), "job": self.job.as_ref().map(|j| j.title.clone()),
                     "pick": w.pick.as_ref().map(|p| p.title.clone()), "name": w.name.text,
                     "thumbs": self.thumbs.len(), "thumb_bytes": self.thumb_bytes,
                     "thumb_px": self.thumbs.values().filter_map(|t| t.0.as_ref().map(|p| p.data().len())).sum::<usize>(),
+                    // centres of the removable-disk rows and buttons
+                    "disks": w.hits.iter().filter(|h| matches!(h.4, Hit::Mount(_) | Hit::Eject(_))).map(|h| format!("{} {} {}", if matches!(h.4, Hit::Mount(_)) { "mount" } else { "eject" }, h.0 + h.2 / 2.0, h.1 + h.3 / 2.0)).collect::<Vec<_>>(),
                 });
                 let dir = format!("{}/mist", std::env::var("XDG_RUNTIME_DIR").unwrap_or("/tmp".into()));
                 let _ = std::fs::write(format!("{dir}/files-state.json"), v.to_string());
@@ -3389,6 +3461,9 @@ fn render_png(args: &[String]) -> i32 {
         t.filter = q.into();
         t.deep = true;
     }
+    f.vols = args.iter().filter_map(|a| a.strip_prefix("vol=")).map(|n| disks::Vol { obj: n.into(), drive: n.into(), name: n.into(), size: 32_000_000_000, mount: None }).collect();
+    // ejectable=PATH: that drive row gets the eject button
+    f.vols.extend(args.iter().filter_map(|a| a.strip_prefix("ejectable=")).map(|p| disks::Vol { obj: p.into(), drive: p.into(), name: p.into(), size: 0, mount: Some(p.into()) }));
     f.pins = args.iter().filter_map(|a| a.strip_prefix("pin=")).map(String::from).collect();
     t.all = fs::list(&path, &f.mime).unwrap_or_default();
     if t.deep {

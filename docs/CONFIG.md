@@ -122,7 +122,11 @@ The experimental compositor's key bindings, autostart, monitors and switches; fu
 | `exec CMD`, `env K V` | autostart, environment |
 | `keyboard LAYOUT[,LAYOUT2] [VARIANT] [OPTIONS]`, `numlock on`, `pointer flat` | input |
 | `swipe 3\|4\|off` | touchpad: N fingers (default 3) sideways move to the next / previous workspace, which follows the fingers (lifting past a third finishes it, a short swipe goes back); up opens the overview, down closes it. 4 fingers (while `swipe` is not 4) snap the focused window like Super+arrows: left / right half, up maximized, down restored |
+| `cursor_size 24\|32\|48\|64`, `animations on\|off`, `sticky_keys on\|off` | accessibility (Settings → Accessibility): pointer size in px (16 to 128; exported as `XCURSOR_SIZE` to children), compositor motion, Shift / Ctrl / Alt (AltGr) tapped one at a time stay down for the next key or click (Super is not sticky: its release opens Start); apply on `reload`. Text size for the shell and Mist apps is `{"text_scale": 1.25}` in `settings.json` (`MIST_TEXT_SCALE` overrides; 0.8 to 1.3; text above 17 px grows less, so headings and big numbers stay put). Reduced motion for the shell itself is `{"motion": "reduced"}` in `settings.json` (the Animations switch sets both) |
+| `output NAME off\|on` (IPC, `wlr-randr --output NAME --off`, Settings → Display) | turns a monitor off or on; its windows move to another; lasts until unplug or restart |
 | `vrr fullscreen\|off`, `swallow on`, `middle_click_paste off` | as Hyprland's misc options |
+
+A fullscreen game with keyboard focus (Steam / gamescope games, Fortnite, Minecraft) keeps the pointer on its monitor; holding Super, or switching away with Alt+Tab, lets it out.
 | `explicit_sync off` | no linux-drm-syncobj (default: on where the GPU supports it); try it when a window freezes and the log says a frame waits for its GPU fence |
 | `direct_scanout game\|on\|off` | a client's buffer goes straight to the screen (Hyprland `render:direct_scanout`). `game` (default): a fullscreen game's, primary plane only; `on`: any window, overlay planes too (on NVIDIA that showed torn or stale windows); `off`: everything composited |
 | `screencopy_dmabuf on` | screen casting into the client's GPU buffer (opt-in) |
@@ -166,6 +170,8 @@ mist-comp also speaks ext-workspace-v1 (waybar `ext/workspaces` and other bars) 
 |---|---|---|
 | Garmin readiness + running cards | a Garmin Connect login ([guide](guides/garmin.md)) | no token file |
 | Phone (calls, SMS, battery, find my phone) | KDE Connect paired with the phone | no paired device |
+| Bluetooth pairing with a PIN or code | BlueZ (`bluez`); the shell is the pairing agent | no Bluetooth adapter |
+| USB drives in Mist Files (mount, eject; not LUKS yet) | `udisks2` | UDisks2 missing |
 | Calls through ADB (phones where KDE Connect telephony stays silent, e.g. HyperOS) | `adb` installed, the phone authorised (USB, or Wi-Fi after `adb tcpip`) | `adb` missing or no authorised device |
 | Brightness keys on external monitors (`scripts/bright.sh`) | `ddcutil`, DDC/CI on | `ddcutil` missing |
 | Screen recording (`scripts/record.sh [region\|screen] [audio]`) | `wf-recorder`, `slurp` | the island says it is missing |
@@ -196,6 +202,6 @@ mist-comp also speaks ext-workspace-v1 (waybar `ext/workspaces` and other bars) 
 
 Development only: `MIST_I18N_MISS=file` (appends every string drawn without a translation),
 `MIST_EDIT`, `MIST_SCROLL`, `MIST_BENCH` (offscreen renders), `MIST_WALL_BENCH`, `MIST_WALL_FRAMES`,
-`MIST_WALL_FPS` (mist-wall), `MIST_COMP_*` (mist-comp: `MIST_COMP_WATCHDOG_SECS` (60), `MIST_COMP_NO_SESSION`,
+`MIST_WALL_FPS`, `MIST_WALL_T`, `MIST_WALL_NOW` (mist-wall), `MIST_COMP_*` (mist-comp: `MIST_COMP_WATCHDOG_SECS` (60), `MIST_COMP_NO_SESSION`,
 `MIST_COMP_SESSION_FILE`, `MIST_COMP_RESTORE=1` (start what the session file lists), `MIST_COMP_ANIM=0`,
 `MIST_COMP_LAYOUT_DIR`), `MIST_POWER_SUPPLY` (a fake `/sys/class/power_supply`), `MIST_ZONEINFO` (time zones for Spotlight).

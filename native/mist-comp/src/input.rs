@@ -58,7 +58,9 @@ impl MistComp {
                 // a game that locked the pointer only gets relative motion
                 let mut locked = false;
                 let mut confined = false;
-                if let Some((surface, _)) = &under {
+                // a locked game keeps its lock when something (a notification) appears under the pointer
+                let focus = pointer.current_focus().filter(|f| self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|k| smithay::wayland::seat::WaylandFocus::wl_surface(&k).map(|s| *s == *f)).unwrap_or(false));
+                if let Some(surface) = focus.as_ref().or(under.as_ref().map(|u| &u.0)) {
                     with_pointer_constraint(surface, &pointer, |c| {
                         if let Some(c) = c.filter(|c| c.is_active()) {
                             match &*c {
@@ -86,6 +88,8 @@ impl MistComp {
                 // clamp to the nearest output (not their bounding box: monitors of different sizes or offsets leave
                 // corners no output shows, where the cursor would vanish)
                 pos = self.clamp_to_outputs(pos);
+                pos = self.confine_to_game(pos);
+                self.left_game(pos);
 
                 let new_under = self.surface_under(pos);
                 if confined && new_under.as_ref().map(|u| &u.0) != under.as_ref().map(|u| &u.0) {
@@ -288,6 +292,16 @@ impl MistComp {
     pub fn handle_key(&mut self, code: smithay::input::keyboard::Keycode, key_state: KeyState, time: u32) {
         let serial = SERIAL_COUNTER.next_serial();
         let pressed = key_state == KeyState::Pressed;
+        // sticky keys: a lone modifier tap is held for the next key (evdev code = xkb code - 8)
+        let ev = code.raw().saturating_sub(8);
+        if self.config.sticky_keys {
+            let swallow = self.sticky.filter(ev, pressed);
+            // a second tap's release goes through but still changes what is latched
+            self.sticky_notify();
+            if swallow {
+                return;
+            }
+        }
 
         if self.locked {
             let keyboard = self.seat.get_keyboard().unwrap();
@@ -403,6 +417,10 @@ impl MistComp {
         if let Some(a) = action {
             self.do_action(a);
         }
+        // the key the latched modifiers were for is done
+        if pressed && self.sticky.any() && !crate::sticky::is_mod(ev) {
+            self.sticky_release(time);
+        }
     }
 
     /// The point itself when an output shows it, else the closest point of the closest output.
@@ -423,6 +441,8 @@ impl MistComp {
     }
 
     pub fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+        let pos = self.confine_to_game(pos);
+        self.left_game(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
@@ -439,6 +459,20 @@ impl MistComp {
         self.edge_hover(pos);
         self.hot_corner(pos);
         self.note_pointer_output();
+    }
+
+    /// Super held took the pointer off a game's monitor: releasing it then is not "Super alone" (Start).
+    fn left_game(&mut self, pos: Point<f64, Logical>) {
+        if self.super_alone && self.game_area().is_some_and(|g| !g.to_f64().contains(pos)) {
+            self.super_alone = false;
+        }
+    }
+
+    fn confine_to_game(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        match self.game_confine() {
+            Some(g) => (pos.x.clamp(g.loc.x as f64, (g.loc.x + g.size.w - 1) as f64), pos.y.clamp(g.loc.y as f64, (g.loc.y + g.size.h - 1) as f64)).into(),
+            None => pos,
+        }
     }
 
     /// The pointer is over a surface whose lock / confinement waits (a game it came back to after
@@ -498,6 +532,14 @@ impl MistComp {
     }
 
     pub fn handle_button(&mut self, button: u32, button_state: ButtonState, time: u32) {
+        self.handle_button_inner(button, button_state, time);
+        // Ctrl+click with sticky keys: the click is what the latched modifier was for
+        if button_state == ButtonState::Pressed && self.sticky.any() {
+            self.sticky_release(time);
+        }
+    }
+
+    fn handle_button_inner(&mut self, button: u32, button_state: ButtonState, time: u32) {
         // Super+click / Super+drag is not "Super alone"
         self.super_alone = false;
         // the overview's clicks pick a window, no client hears them

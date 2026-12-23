@@ -22,6 +22,25 @@ use std::time::{Duration, Instant};
 pub const W0: u32 = 1120;
 pub const H0: u32 = 760;
 
+// Parse pins locally, including incomplete numeric input while typing.
+fn pin_result(q: &str) -> Option<Value> {
+    let (a, b) = q.split_once(',')?;
+    let lat = a.trim().parse::<f64>().ok()?;
+    let lon = b.trim().parse::<f64>().ok()?;
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return None;
+    }
+    Some(json!({"city": crate::i18n::tr("Dom").as_ref(), "region": q, "lat": lat, "lon": lon}))
+}
+
+#[test]
+fn precise_pin() {
+    assert_eq!(pin_result("52.12345, -18.3").unwrap()["lat"], 52.12345);
+    for q in ["91,0", "0,-181", "NaN,0", "52.1,", "Paris"] {
+        assert!(pin_result(q).is_none());
+    }
+}
+
 // the text fields
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fid {
@@ -63,6 +82,10 @@ pub struct Data {
     pub net: Option<crate::control::Net>,
     pub wifi: Vec<Wifi>,
     pub wifi_on: bool,
+    pub vpn: Vec<backend::Vpn>,
+    /// monitors turned off (mist-comp `output`)
+    pub mons_off: Vec<String>,
+    pub airplane: bool,
     pub wifi_err: String,
     pub info: Vec<(String, String)>,
     pub updates: Option<Result<Vec<String>, String>>,
@@ -70,6 +93,7 @@ pub struct Data {
     pub last_upgrade: String,
     // Mist against its latest release (None until the worker answers)
     pub mistver: Option<backend::MistVer>,
+    pub mistup: backend::MistUp,
     pub mime: Vec<(String, Vec<String>)>,
     pub tz: String,
     pub ntp: bool,
@@ -91,6 +115,8 @@ pub struct Data {
     pub idle: (u32, u32),
     pub wall: Value,
     pub contrast: bool,
+    pub reduced_motion: bool,
+    pub text_scale: f32,
     pub place: String,
     // the place comes from the IP address (location.json "auto", or no file yet)
     pub place_auto: bool,
@@ -197,6 +223,8 @@ impl Settings {
         let d = &mut self.d;
         let st = backend::read_json("settings.json");
         d.contrast = st["contrast"] == "high";
+        d.reduced_motion = st["motion"] == "reduced";
+        d.text_scale = st["text_scale"].as_f64().unwrap_or(1.0) as f32;
         d.dnd_auto = st["dnd_auto"].clone();
         d.accent_wall = st["accent"] == "wallpaper";
         // normally the shell has worked it out already (then this only reads the cache)
@@ -275,7 +303,7 @@ impl Settings {
             System | Display => reqs.push(Req::Mons),
             Sound => reqs.push(Req::Snd),
             Devices | Bluetooth => reqs.push(Req::Bt),
-            Network => reqs.push(Req::Net),
+            Network => reqs.extend([Req::Net, Req::Vpn]),
             About => {
                 reqs.push(Req::Info);
                 if self.d.mistver.is_none() {
@@ -405,6 +433,24 @@ impl Settings {
                 self.d.contrast = on;
                 self.tell_shell();
             }
+            // reduced motion: the shell's own tweens (settings.json) and the compositor's (comp.conf, mist-comp only)
+            Act::Motion(reduced) => {
+                backend::patch_json("settings.json", json!({ "motion": if reduced { json!("reduced") } else { Value::Null } }));
+                crate::theme::reload_contrast();
+                self.d.reduced_motion = reduced;
+                if backend::under_mist_comp() {
+                    backend::comp_set("animations", if reduced { "off" } else { "on" });
+                }
+                self.tell_shell();
+            }
+            Act::TextScale(k) => {
+                backend::patch_json("settings.json", json!({ "text_scale": if k == 100 { Value::Null } else { json!(k as f64 / 100.0) } }));
+                crate::theme::reload_contrast();
+                self.d.text_scale = k as f32 / 100.0;
+                self.tell_shell();
+                // window title bars are the compositor's
+                backend::comp_ipc("action reload");
+            }
             Act::Night(on) => {
                 let _ = std::fs::create_dir_all(format!("{}/.local/state/mist", backend::home()));
                 let _ = std::fs::write(crate::control::night_path(), if on { "1" } else { "0" });
@@ -504,6 +550,12 @@ impl Settings {
                 backend::write_atomic(&backend::cfg("location.json"), &loc.to_string());
                 self.tell_shell();
             }
+            Act::Output(name, on) => {
+                if let Some(e) = backend::comp_ipc(&format!("output {name} {}", if on { "on" } else { "off" })).filter(|r| r.starts_with("error")) {
+                    self.say(e.trim(), cx);
+                }
+                self.send(Req::Mons);
+            }
             Act::Primary(name) => {
                 backend::patch_json("settings.json", json!({ "primary": name }));
             }
@@ -548,6 +600,20 @@ impl Settings {
             Act::WifiOn(on) => {
                 self.d.wifi_on = on;
                 self.send(run(&["nmcli", "radio", "wifi", if on { "on" } else { "off" }], "net"));
+            }
+            Act::Airplane(on) => {
+                self.d.airplane = on;
+                self.send(Req::Airplane(on));
+                self.send(Req::Net);
+                self.send(Req::Bt);
+            }
+            // a VPN up / down (nmcli); the list is asked again after
+            Act::Vpn(name, on) => {
+                if let Some(v) = self.d.vpn.iter_mut().find(|v| v.name == name) {
+                    v.on = on;
+                }
+                self.d.wifi_err.clear();
+                self.send(Req::VpnSet(name, on));
             }
             Act::NetEditor => appwin::spawn(&["nm-connection-editor"]),
             Act::Idle(k, s) => {
@@ -630,6 +696,18 @@ impl Settings {
                 self.d.checking = true;
                 self.send(Req::Updates);
                 self.send(Req::MistVer(true));
+            }
+            Act::MistUpdate => {
+                if let (Some(v), false) = (self.d.mistver.clone(), matches!(self.d.mistup, backend::MistUp::Busy(_))) {
+                    self.d.mistup = backend::MistUp::Busy(String::new());
+                    self.send(Req::MistUp(v));
+                }
+            }
+            Act::MistRestart => {
+                // the shell through its guard, this window by hand: both on the new binary
+                backend::restart_shell();
+                appwin::spawn(&["sh", "-c", "sleep 1; exec \"$0\" settings updates", &backend::bin()]);
+                cx.cmds.push(Cmd::Exit);
             }
             Act::Open(p) => appwin::spawn(&[&backend::bin(), "files", &p]),
             Act::EditComp => {
@@ -749,6 +827,7 @@ impl Settings {
                         self.scroll = 0.0;
                     }
                     if f == Fid::Place {
+                        self.d.found.clear();
                         // searched once typing pauses, not on every key
                         let at = Instant::now() + Duration::from_millis(350);
                         self.geo_at = Some(at);
@@ -907,6 +986,10 @@ impl Settings {
                 d.net = Some(n);
                 d.wifi = w;
             }
+            Res::Vpn(v, a) => {
+                d.vpn = v;
+                d.airplane = a;
+            }
             Res::Info(i) => d.info = i,
             Res::Updates(u, last) => {
                 d.updates = Some(u);
@@ -914,6 +997,7 @@ impl Settings {
                 d.checking = false;
             }
             Res::MistVer(v) => d.mistver = Some(v),
+            Res::MistUp(u) => d.mistup = u,
             Res::Mime(m) => d.mime = m,
             Res::Time(tz, ntp) => {
                 d.tz = tz;
@@ -958,7 +1042,10 @@ impl Settings {
                 d.profile = p;
                 d.profiles = all;
             }
-            Res::Mons(m) => d.mons = m,
+            Res::Mons(m) => {
+                d.mons = m;
+                d.mons_off = backend::outputs_off();
+            }
             Res::BtDone => {}
             Res::WifiErr(e) => {
                 d.wifi_err = e;
@@ -976,6 +1063,8 @@ impl Logic for Settings {
     fn theme_changed(&mut self, _cx: &mut Cx) {
         let st = backend::read_json("settings.json");
         self.d.contrast = st["contrast"] == "high";
+        self.d.reduced_motion = st["motion"] == "reduced";
+        self.d.text_scale = st["text_scale"].as_f64().unwrap_or(1.0) as f32;
         self.d.accent_wall = st["accent"] == "wallpaper";
     }
     fn opened(&mut self, id: WinId, _token: u64, cx: &mut Cx) {
@@ -992,6 +1081,7 @@ impl Logic for Settings {
         self.enter(p);
         if p != Page::Home {
             self.send(Req::Net);
+            self.send(Req::Vpn);
             self.send(Req::Bt);
         }
     }
@@ -1034,7 +1124,10 @@ impl Logic for Settings {
             if t <= now {
                 self.geo_at = None;
                 let q = self.place_q.text.trim().to_string();
-                if q.chars().count() >= 2 {
+                if (q.contains(',') || q.contains('.')) && q.chars().all(|c| c.is_ascii_digit() || "+-., ".contains(c) || c.is_whitespace()) {
+                    self.d.geo_busy = false;
+                    self.d.found = pin_result(&q).into_iter().collect();
+                } else if q.chars().count() >= 2 {
                     self.d.geo_busy = true;
                     self.send(Req::Geo(q));
                 } else {
@@ -1088,12 +1181,12 @@ fn render_png(args: &[String]) -> i32 {
     let (tx, rx) = std::sync::mpsc::channel::<Box<dyn Any + Send>>();
     let tx = std::sync::Mutex::new(tx);
     let req = backend::start(std::sync::Arc::new(move |m| tx.lock().map(|t| t.send(m).is_ok()).unwrap_or(false)));
-    for r in [Req::Snd, Req::Bt, Req::Net, Req::Info, Req::Mime, Req::Time, Req::Profile, Req::Mons, Req::MistVer(false)] {
+    for r in [Req::Snd, Req::Bt, Req::Net, Req::Vpn, Req::Info, Req::Mime, Req::Time, Req::Profile, Req::Mons, Req::MistVer(false)] {
         let _ = req.send(r);
     }
     let t0 = Instant::now();
     let mut got = 0;
-    while got < 9 && t0.elapsed() < Duration::from_secs(8) {
+    while got < 10 && t0.elapsed() < Duration::from_secs(8) {
         if let Ok(m) = rx.recv_timeout(Duration::from_millis(200)) {
             if let Ok(r) = m.downcast::<Res>() {
                 apply_plain(&mut s, *r);
@@ -1106,6 +1199,14 @@ fn render_png(args: &[String]) -> i32 {
     }
     if let Some(y) = args.iter().find_map(|a| a.strip_prefix("scroll=")).and_then(|v| v.parse().ok()) {
         s.scroll = y;
+    }
+    // up=download|verify|install|terminal|done|<an error>: the Mist row at that point of an update
+    if let Some(u) = args.iter().find_map(|a| a.strip_prefix("up=")) {
+        s.d.mistup = match u {
+            "done" => backend::MistUp::Done,
+            "download" | "verify" | "install" | "terminal" => backend::MistUp::Busy(u.into()),
+            e => backend::MistUp::Fail(e.into()),
+        };
     }
     let mut c = crate::gfx::Canvas::new(w, h);
     let n: u32 = std::env::var("MIST_BENCH").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -1129,6 +1230,10 @@ fn apply_plain(s: &mut Settings, r: Res) {
             d.net = Some(n);
             d.wifi = w;
         }
+        Res::Vpn(v, a) => {
+            d.vpn = v;
+            d.airplane = a;
+        }
         Res::Info(i) => d.info = i,
         Res::MistVer(v) => d.mistver = Some(v),
         Res::Mime(m) => d.mime = m,
@@ -1140,7 +1245,10 @@ fn apply_plain(s: &mut Settings, r: Res) {
             d.profile = p;
             d.profiles = all;
         }
-        Res::Mons(m) => d.mons = m,
+        Res::Mons(m) => {
+                d.mons = m;
+                d.mons_off = backend::outputs_off();
+            }
         _ => {}
     }
 }
@@ -1167,4 +1275,30 @@ pub fn run(args: &[String]) -> i32 {
     }
     // the launch's arguments come to message(), which opens the window
     appwin::run("settings", Box::new(Settings::new(Page::Home)))
+}
+
+#[cfg(test)]
+mod desk_tests {
+    use super::*;
+
+    // the desktop page: a widget tile's gear and a preview card's buttons lie over their tile / card, so a
+    // click on them must not fall through to it
+    #[test]
+    fn desktop_page_hits() {
+        if !crate::text::has_ui_font() {
+            eprintln!("skipped: no UI font installed (Inter, Noto Sans, DejaVu Sans)");
+            return;
+        }
+        let mut s = Settings::new(Page::Desktop);
+        s.paint_win(&mut crate::gfx::Canvas::new(1120, 760));
+        let shown = s.cfg.shown();
+        let small: Vec<_> = s.hits.iter().filter(|h| h.2 <= 28.0 && matches!(h.4, Hit::A(Act::Nav(Page::Widget(_)) | Act::WidgetShow(..) | Act::DeskSlot(..)))).cloned().collect();
+        for (x, y, w, h, k) in &small {
+            assert!(s.hit_at(x + w / 2.0, y + h / 2.0).as_ref() == Some(k), "covered: {k:?}");
+        }
+        let n = |f: &dyn Fn(&Act) -> bool| small.iter().filter(|h| matches!(&h.4, Hit::A(a) if f(a))).count();
+        assert_eq!(n(&|a| matches!(a, Act::WidgetShow(_, false))), shown.len());
+        assert_eq!(n(&|a| matches!(a, Act::DeskSlot(..))), shown.len().saturating_sub(1) * 2);
+        assert!(n(&|a| matches!(a, Act::Nav(_))) > 0);
+    }
 }
