@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 - Files: USB sticks, SD cards and external disks (UDisks2). An unmounted volume is listed under "This computer", a
   click mounts and opens it; a mounted one has an eject button that unmounts every volume of the drive and powers it
