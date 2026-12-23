@@ -46,99 +46,109 @@ Wygląd celowo pożycza od macOS; pod spodem to zwykły linuksowy pulpit.
 > Mist to codzienny pulpit jednej osoby (Arch / CachyOS, dwa monitory, NVIDIA). Jest publiczny, bo działa,
 > a nie dlatego, że jest skończony: licz się z czytaniem kodu.
 
+## Szybki start
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+Cały pulpit w oknie na tym, którego używasz; zamknij okno i nic nie zostaje. Paczka Arch i zależności: [Instalacja](#instalacja).
+
+## Nowości w 0.5.0
+
+- **Parowanie Bluetooth** z PIN-em albo kodem i **dyski USB** w Mist Files.
+- **Aktualizacje z Ustawień**: jedno kliknięcie instaluje nowe wydanie, z możliwością cofnięcia.
+- **46 żywych tapet**, większość narysowana od nowa: pejzaże, bajki, sceny nocne.
+
 ## Przegląd
+
+### Pulpit
 
 <div align="center">
 
 <img src="../img/island.webp" alt="Dynamic Island: powiadomienie, głośność, zaraz deszcz, następne wydarzenie" width="100%">
 
-<sub>Dynamic Island: powiadomienia, głośność, deszcz w najbliższej godzinie, następne wydarzenie</sub>
+<sub>Dynamic Island: multimedia, minutniki, połączenia, powiadomienia, głośność, deszcz w najbliższej godzinie, następne wydarzenie</sub>
 
-<br><br>
+</div>
 
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="../img/weather.webp" alt="Karta pogody w deszczu, nad żywym niebem" width="100%"><br><sub>Karta pogody nad żywym niebem, które idzie za pogodą i godziną</sub></td>
-    <td width="50%" align="center"><img src="../img/wallpaper.webp" alt="Wydmy, żywa tapeta w GLSL" width="100%"><br><sub>Żywe tapety w GLSL, zdjęcia albo niebo aktualnej pogody</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/start.webp" alt="Start: pole wyszukiwania, ulubione aplikacje, dzisiejszy kalendarz, telefon" width="100%"><br><sub>Start: aplikacje, pliki, polecenia, dzisiejszy dzień i telefon</sub></td>
-    <td align="center"><img src="../img/panels/spotlight.webp" alt="Spotlight odpowiada na 128*42" width="100%"><br><sub>Spotlight: aplikacje, pliki, polecenia, działania, jednostki, strefy czasowe, emoji, sieć</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/files.webp" alt="Mist Files: folder w widoku szczegółów" width="100%"><br><sub>Mist Files, także okno wyboru pliku każdej aplikacji</sub></td>
-    <td align="center"><img src="../img/panels/player.webp" alt="Mist Player: sterowanie nad filmem" width="100%"><br><sub>Mist Player na libmpv: rozdziały, ścieżki, obraz w obrazie</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/settings.webp" alt="Ustawienia, strona Personalizacja" width="100%"><br><sub>Ustawienia: wszystkie opcje w jednym oknie, stosowane od razu</sub></td>
-    <td align="center"><img src="../img/panels/control.webp" alt="Centrum sterowania" width="100%"><br><sub>Centrum sterowania: sieć, Bluetooth, telefon, dźwięk, nocne światło</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="../img/panels/calendar.webp" alt="Kalendarz" width="100%"><br><sub>Kalendarz: miesiąc, agenda, nowe wydarzenia</sub></td>
-    <td align="center"><img src="../img/panels/emoji.webp" alt="Wybór emoji" width="100%"><br><sub>Emoji z wyszukiwaniem i kategoriami</sub></td>
-  </tr>
-</table>
+- **Pasek i dock:** aktywna aplikacja, zasobnik systemowy, sieć, Bluetooth, dźwięk, CPU i pamięć; przypięte
+  i uruchomione aplikacje z powiększeniem i podglądem okien na żywo.
+- **Zegar i szklane karty:** pogoda, gotowość Garmin, bieganie, muzyka, kalendarz, system, zegary świata,
+  notatki z listą zadań, Słońce i Księżyc, ramka na zdjęcie, baterie urządzeń. Karty Garmin pokazują twoje dane
+  z Garmin Connect z lokalnego pliku SQLite i są ukryte, dopóki raz się nie zalogujesz ([poradnik](../guides/garmin.md)).
+- **Wyspa:** klik w pigułkę otwiera jej kartę, drugi klik ją zamyka. Błąd w pliku konfiguracji pojawia się właśnie
+  tam, z wierszem i kolumną.
 
-<img src="../img/themes.webp" alt="Centrum sterowania w siedmiu wbudowanych motywach" width="100%">
-
-<sub>Mist, Catppuccin, Nord, Gruvbox, Tokyo Night, Rosé Pine, Dracula albo własny plik JSON. Szkło, okna i akcent zmieniają się na żywo.</sub>
-
-<br><br>
+### Pogoda i żywe tapety
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-files.svg" alt="" width="88"><br><b>Mist Files</b><br><sub>karty, podgląd, inteligentne wyszukiwanie, systemowe okno wyboru pliku</sub></td>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-player.svg" alt="" width="88"><br><b>Mist Player</b><br><sub>libmpv, MPRIS, obraz w obrazie, równe tempo klatek</sub></td>
-    <td align="center" width="33%"><img src="../../native/assets/icons/hicolor/scalable/apps/mist-settings.svg" alt="" width="88"><br><b>Ustawienia</b><br><sub>ekran, dźwięk, sieć, pulpit, widżety, język</sub></td>
+    <td width="50%" align="center"><img src="../img/weather.webp" alt="Karta pogody w deszczu, nad żywym niebem" width="100%"><br><sub>Niebo karty pogody idzie za pogodą i godziną, którą wskażesz</sub></td>
+    <td width="50%" align="center"><img src="../img/wallpaper.webp" alt="Wieloryb nad chmurami, żywa tapeta" width="100%"><br><sub>Żywe tapety w GLSL, zdjęcia albo niebo aktualnej pogody</sub></td>
   </tr>
 </table>
 
-<br>
+<img src="../img/wallpapers.webp" alt="Dziewięć żywych tapet: ocean o zachodzie, zamek nad chmurami, wieloryb, lis i zorza, staw koi, sakura, czarna dziura, synthwave, wioska grzybów" width="100%">
+
+46 żywych scen: pejzaże, bajki i sceny nocne. Część idzie za prawdziwym słońcem, księżycem i pogodą.
+Kompilowana jest tylko scena widoczna na ekranie, a rysuje się z niskim priorytetem GPU, więc nie wstrzymuje okien.
+[Pogoda](https://open-meteo.com) pochodzi z Open-Meteo, bez konta.
+
+### Panele
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="../img/panels/start.webp" alt="Start: pole wyszukiwania, ulubione aplikacje, dzisiejszy kalendarz, telefon" width="100%"><br><sub><b>Start</b>: aplikacje, pliki, polecenia, dzisiejszy dzień i telefon</sub></td>
+    <td width="50%" align="center"><img src="../img/panels/spotlight.webp" alt="Spotlight odpowiada na 128*42" width="100%"><br><sub><b>Spotlight</b>: aplikacje, pliki, działania, jednostki, strefy czasowe, emoji, sieć</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="../img/panels/control.webp" alt="Centrum sterowania" width="100%"><br><sub><b>Centrum sterowania</b>: sieć, Bluetooth, telefon, dźwięk, nocne światło</sub></td>
+    <td align="center"><img src="../img/panels/calendar.webp" alt="Kalendarz" width="100%"><br><sub><b>Kalendarz</b>: miesiąc, agenda, nowe wydarzenia</sub></td>
+  </tr>
+</table>
+
+Do tego: przełącznik aplikacji, centrum powiadomień, historia schowka, emoji, menu sesji, przyciąganie okien jak
+w Windows 11 (`Super + Z`), ekran blokady na PAM oraz zrzuty na zamrożonym ekranie z OCR i próbnikiem koloru.
+
+### Aplikacje
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="../img/panels/files.webp" alt="Mist Files: folder w widoku szczegółów" width="100%"><br><sub><b>Mist Files</b>: karty, podgląd, inteligentne wyszukiwanie, dyski USB; także okno wyboru pliku każdej aplikacji</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/player.webp" alt="Mist Player: sterowanie nad filmem" width="100%"><br><sub><b>Mist Player</b> na libmpv: rozdziały, ścieżki, MPRIS, obraz w obrazie</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="Ustawienia, strona Personalizacja" width="100%"><br><sub><b>Ustawienia</b>: wszystkie opcje w jednym oknie, stosowane od razu</sub></td>
+  </tr>
+</table>
+
+### Motywy
+
+<img src="../img/themes.webp" alt="Okno Ustawień w siedmiu wbudowanych motywach" width="100%">
+
+Mist, Catppuccin, Nord, Gruvbox, Tokyo Night, Rosé Pine, Dracula albo własny plik JSON. Szkło, okna i akcent zmieniają się na żywo, w powłoce i w aplikacjach.
+
+<div align="center">
 
 <a href="https://youtu.be/mwisDtz0Yd0"><img src="../img/demo-poster.webp" alt="Mist demo video (40 s)" width="720"></a>
 
-<sub>40 s demo, nagrane w sesji <code>mist-comp</code> bez monitora, na danych demo. Muzyka: <i>Trap Beat</i>, JonasBlakewood (Pixabay) · <a href="https://github.com/user-attachments/assets/ed8137a5-daf5-488e-8515-686aa54e6e07">MP4</a></sub>
+<sub>40 s demo starszej wersji, nagrane w sesji <code>mist-comp</code> bez monitora, na danych demo · <a href="https://github.com/user-attachments/assets/ed8137a5-daf5-488e-8515-686aa54e6e07">MP4</a></sub>
 
 </div>
 
 ## Co dostajesz
 
-**Powłoka**
+Mist zastępuje zwykły stos osobnych programów:
 
-- **Górny pasek:** aktywna aplikacja, zasobnik systemowy (StatusNotifierItem + dbusmenu), sieć, Bluetooth,
-  dźwięk, CPU i pamięć, zegar.
-- **Dock:** przypięte i uruchomione aplikacje, powiększenie, wybór okna z podglądem na żywo.
-- **Dynamic Island:** multimedia z korektorem, minutniki, połączenia telefoniczne, powiadomienia, głośność,
-  Caps Lock i informacja o błędzie w pliku konfiguracji (z wierszem i kolumną).
-- **Panele:** Start, Spotlight, przełącznik aplikacji, centrum sterowania, centrum powiadomień, kalendarz,
-  historia schowka, emoji, menu sesji. Pola wyszukiwania działają jak każde pole tekstowe: kursor, strzałki,
-  zaznaczanie Shiftem i Ctrl+A.
-- **Zrzuty ekranu:** obszar wybierany na zamrożonym ekranie, pasek narzędzi, tekst z ekranu (OCR), próbnik
-  koloru.
-- **Przyciąganie okien** jak w Windows 11: przeciągnij do krawędzi lub rogu, Snap Layouts na zielonym
-  przycisku albo `Super + Z`, Snap Assist.
-- **Ekran blokady** na PAM, z własnym stylem zegara, rozmyciem i przyciemnieniem.
-
-**Pulpit**
-
-- **Zegar i szklane karty:** pogoda, gotowość Garmin, bieganie, muzyka, kalendarz, system, zegary świata,
-  notatka z listą zadań, postęp dnia, Słońce i Księżyc, ramka na zdjęcie, baterie urządzeń. Karty Garmin
-  pokazują twoje własne dane z Garmin Connect, synchronizowane do lokalnego pliku SQLite, i są ukryte, dopóki
-  raz się nie zalogujesz ([poradnik](../guides/garmin.md)).
-- **Pogoda** z [Open-Meteo](https://open-meteo.com), bez konta: krzywa godzinowa, cztery dni, deszcz
-  w najbliższej godzinie, dzień Słońca i Księżyca. Niebo karty rysuje się na żywo dla pogody i godziny, którą
-  wskażesz, nad jednym z pięciu krajobrazów (pola, jezioro, góry, miasto, morze).
-- **Tapety:** zdjęcia, żywe sceny GLSL albo niebo aktualnej pogody.
-- **Motywy:** Mist, Catppuccin, Nord, Gruvbox, Tokyo Night, Rosé Pine, Dracula albo własny plik JSON. Szkło,
-  okna i akcent zmieniają się na żywo w powłoce oraz w Plikach, Odtwarzaczu i Ustawieniach.
-
-**Co zastępuje**
-
-- **Demony:** serwer powiadomień, agent polkit, ekran blokady, bezczynność i usypianie.
-- **Aplikacje:** Mist Files, Mist Player i Ustawienia (ekran, dźwięk, Bluetooth, sieć, zasilanie, aplikacje,
-  tapeta, pulpit i widżety, ekran blokady, powiadomienia, język).
-- **Telefon** przez KDE Connect: bateria, powiadomienia, SMS-y i kontakty w panelu, połączenia w wyspie
-  (ADB jako zapas dla połączeń).
+| Zamiast | Mist ma |
+|---|---|
+| demona powiadomień, agenta polkit, blokady ekranu, demona bezczynności | wszystkie cztery w powłoce |
+| menedżera plików, odtwarzacza wideo, aplikacji ustawień | Mist Files, Mist Player, Ustawienia |
+| agenta Bluetooth | parowanie z PIN-em albo kodem w osobnym oknie (klawiatury, telefony, starsze słuchawki) |
+| automontowania USB | pendrive'y, karty SD i dyski w Plikach: klik montuje, przycisk wysuwa (zaszyfrowane jeszcze nie) |
+| aplikacji do telefonu | KDE Connect: bateria, powiadomienia, SMS-y, kontakty, połączenia w wyspie (ADB jako zapas) |
+| ręcznych aktualizacji | Ustawienia > Aktualizacje instalują nowe wydanie, sprawdzają je i cofają, gdy się nie uda (od 0.5.0) |
 
 Interfejs jest po **polsku, angielsku, niemiecku, hiszpańsku i francusku**, zgodnie z `$LANG` albo wyborem
 w Ustawieniach. Język to jeden plik JSON w [native/assets/i18n](../../native/assets/i18n).
@@ -164,7 +174,7 @@ przepisany powierzchnia po powierzchni według trzech zasad:
 <br>
 
 **Powłoki.** Każda osobno w świeżym sway bez monitora, na GPU (RTX 4060, dwa wyjścia 1080p), z konfiguracją
-ze swojego pakietu; 3 przebiegi, mediana ([bench/shells.sh](../../bench/shells.sh)). *Bezczynność*: przez
+ze swojego pakietu; 3 przebiegi, mediana, listopad 2026 ([bench/shells.sh](../../bench/shells.sh)). *Bezczynność*: przez
 minutę nic się nie dzieje. *Aktywność*: zmiana obszaru roboczego co 2 s, nowe okno co 6 s, powiadomienie co
 10 s. CPU to % jednego rdzenia.
 
@@ -197,7 +207,7 @@ Metoda, każdy przebieg, wybudzenia, liczby dla każdego procesu i wcześniejsze
 
 ## mist-comp
 
-Własny kompozytor Waylanda Mista, około 14 000 linii Rusta na [Smithay], z ekranem logowania. Uruchamia tę
+Własny kompozytor Waylanda Mista, około 15 000 linii Rusta na [Smithay], z ekranem logowania. Uruchamia tę
 samą powłokę i odpowiada na tyle IPC Hyprlanda, że `hyprctl` i skrypty Mista działają bez zmian. Jest
 eksperymentalny i jest codzienną sesją autora obok Hyprlanda.
 
@@ -210,7 +220,7 @@ eksperymentalny i jest codzienną sesją autora obok Hyprlanda.
 - **Sesja:** DRM / KMS przez logind, podłączanie monitorów w locie, VRR, explicit sync, XWayland,
   udostępnianie ekranu przez portal, około 45 protokołów. Po awarii okna wracają na swoje obszary robocze;
   `mist-session restart` ładuje nową wersję bez wylogowania.
-- **Testy:** 66 testów zagnieżdżonych na backendzie bez monitora, uruchamianych w CI na rendererze
+- **Testy:** Ponad 80 testów zagnieżdżonych na backendzie bez monitora, uruchamianych w CI na rendererze
   programowym.
 
 Jeszcze nie ma: kafelkowania, sterowania tearingiem, sprawdzonego direct scan-out na NVIDII. Konfiguracja:
@@ -239,6 +249,8 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 Gotowe binarki są dołączone do każdego [wydania](https://github.com/wiktor-jozwiak/mist/releases).
 
+Aktualizacja: Ustawienia > Aktualizacje albo `scripts/update.sh install <wersja>` (od 0.5.0). Klon z lokalnymi zmianami nigdy nie jest ruszany.
+
 <details>
 <summary>Zależności</summary>
 
@@ -248,8 +260,7 @@ Gotowe binarki są dołączone do każdego [wydania](https://github.com/wiktor-j
 `libseat`, `libdrm`, `systemd-libs`.
 
 **Działanie:** `pipewire-pulse`, `wireplumber`, `networkmanager`, `wl-clipboard`, `grim`, `slurp`, `polkit`,
-`noto-fonts`, `noto-fonts-emoji`. Opcjonalnie: `ddcutil` (jasność monitora), `kdeconnect` albo `android-tools`
-(telefon). Co każda z nich włącza: [docs/CONFIG.md](../CONFIG.md#optional-integrations).
+`noto-fonts`, `noto-fonts-emoji`. Opcjonalnie: `ddcutil` (jasność monitora), `kdeconnect` albo `android-tools` (telefon), `bluez` i `bluez-utils` (Bluetooth), `udisks2` (dyski USB). Co każda z nich włącza: [docs/CONFIG.md](../CONFIG.md#optional-integrations).
 
 **Czcionka:** interfejs jest rysowany pod SF Pro, której Mist nie może dołączyć. Bez niej używa Inter,
 potem Noto Sans.
@@ -295,12 +306,12 @@ cd native && cargo build --release && cargo test --release
 
 Każda powierzchnia renderuje się poza ekranem, więc zmiany da się sprawdzić bez dotykania działającej sesji:
 `mist-ui-bin --pane-png spotlight 1920 1080 out.png`, `mist-ui-bin --desk-png dir`,
-`mist-wall-bin --png out.ppm dunes 1920 1080`. `native/mist-comp/tests/run-all.sh` uruchamia testy kompozytora
+`mist-wall-bin --png out.ppm dunes 1920 1080` (wymaga wyświetlacza Waylanda). `native/mist-comp/tests/run-all.sh` uruchamia testy kompozytora
 w zagnieżdżonym oknie. Więcej w [native/README.md](../../native/README.md) i
 [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 Obrazy na tej stronie pochodzą z tych samych renderów poza ekranem, na danych demo: `docs/img/hero.sh`,
-`docs/img/panels.sh`, `docs/img/gifs.sh`.
+`docs/img/panels.sh`, `docs/img/gifs.sh`, `docs/img/wallpapers.sh`.
 
 | Ścieżka | Co |
 |---|---|

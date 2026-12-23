@@ -50,6 +50,7 @@ mod rules;
 mod swallow;
 mod hang;
 mod snap;
+mod sticky;
 mod focus;
 mod xwayland;
 #[path = "../../mist-ui/src/text.rs"]

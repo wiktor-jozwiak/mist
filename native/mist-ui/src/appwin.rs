@@ -451,7 +451,7 @@ pub fn run(name: &str, logic: Box<dyn Logic>) -> i32 {
 impl Rt {
     // settings.json or a theme file was written: read the theme again; only a real change repaints
     fn theme_reload(&mut self) {
-        let now = || (crate::theme::theme_id(), crate::theme::palette(), crate::theme::accent(), crate::theme::high_contrast());
+        let now = || (crate::theme::theme_id(), crate::theme::palette(), crate::theme::accent(), crate::theme::high_contrast(), crate::text::scale());
         let before = now();
         crate::theme::reload_accent();
         crate::theme::reload_contrast();

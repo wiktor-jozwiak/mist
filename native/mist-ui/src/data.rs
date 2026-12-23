@@ -144,6 +144,25 @@ pub fn upcoming(cal: &Value, n: usize, days: i64) -> Vec<Value> {
     let t = now();
     cal["items"].as_array().map(|a| a.iter().filter(|x| x["end"].as_i64().unwrap_or(0) > t && x["start"].as_i64().unwrap_or(0) < t + days * 86400 && !x["holiday"].as_bool().unwrap_or(false)).take(n).cloned().collect()).unwrap_or_default()
 }
+// upcoming, with holidays in whatever room the events leave
+pub fn agenda(cal: &Value, n: usize, days: i64) -> Vec<Value> {
+    let t = now();
+    let mut out = upcoming(cal, n, days);
+    let free = n - out.len();
+    out.extend(cal["items"].as_array().into_iter().flatten().filter(|x| x["end"].as_i64().unwrap_or(0) > t && x["start"].as_i64().unwrap_or(0) < t + days * 86400 && x["holiday"].as_bool().unwrap_or(false)).take(free).cloned());
+    out.sort_by_key(|x| x["start"].as_i64().unwrap_or(0));
+    out
+}
+// The forecast's code for an hour or a day, for icons and words: models give drizzle or rain even for a 14 %
+// chance of 0 mm, next to a plain cloud at 15 %. Unlikely and dry = overcast.
+pub fn wx_code(h: &Value) -> i64 {
+    let code = h["code"].as_i64().unwrap_or(3);
+    let mm = h["pr"].as_f64().or(h["rain"].as_f64()).unwrap_or(0.0);
+    match (code, h["pop"].as_f64()) {
+        (51..=67 | 80..=82, Some(pop)) if pop < 30.0 && mm < 0.1 => 3,
+        _ => code,
+    }
+}
 // Theme.wxIcon
 pub fn wx_icon(code: i64, day: i64) -> &'static str {
     match code {
@@ -160,6 +179,24 @@ pub fn wx_icon(code: i64, day: i64) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn agenda_fills_with_holidays_but_events_first() {
+        let t = now();
+        let ev = |title: &str, at: i64, holiday: bool| serde_json::json!({"title": title, "start": t + at, "end": t + at + 3600, "holiday": holiday});
+        let cal = serde_json::json!({"items": [ev("h1", 10, true), ev("h2", 20, true), ev("e", 30, false)]});
+        let names = |n| agenda(&cal, n, 2).iter().map(|x| x["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(names(2), ["h1", "e"]);
+        assert_eq!(names(1), ["e"]);
+    }
+    #[test]
+    fn unlikely_rain_is_a_cloud() {
+        let c = |v: Value| wx_code(&v);
+        assert_eq!(c(serde_json::json!({"code": 51, "pop": 14, "rain": 0.0})), 3);
+        assert_eq!(c(serde_json::json!({"code": 61, "pop": 38, "rain": 0.0})), 61);
+        assert_eq!(c(serde_json::json!({"code": 61, "pop": 10, "pr": 0.4})), 61);
+        assert_eq!(c(serde_json::json!({"code": 71, "pop": 10, "pr": 0.0})), 71);
+        assert_eq!(c(serde_json::json!({"code": 61})), 61); // no chance given: the code stands
+    }
     #[test]
     fn probe_sees_a_first_sync() {
         let d = std::env::temp_dir().join(format!("mist-probe-{}", std::process::id()));

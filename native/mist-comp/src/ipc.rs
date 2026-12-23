@@ -92,6 +92,15 @@ fn handle(state: &mut MistComp, mut stream: UnixStream) {
                 None => format!("bad action {rest:?}\n"),
             }
         }
+        // `output` lists "NAME on|off"; `output NAME off|on` turns a monitor off or on
+        "output" => match (it.next(), it.next()) {
+            (None, _) => state.space.outputs().map(|o| format!("{} on\n", o.name())).chain(state.off_outputs.iter().map(|o| format!("{} off\n", o.name()))).collect(),
+            (Some(name), Some(v @ ("on" | "off"))) => match state.set_output_enabled(name, v == "on") {
+                Ok(()) => "ok\n".into(),
+                Err(e) => format!("error {e}\n"),
+            },
+            _ => "usage: output [NAME on|off]\n".into(),
+        },
         // synthetic input (tests): evdev key codes, BTN_LEFT/RIGHT
         // `scroll N`: N wheel notches (> 0 down), binds first
         "scroll" => {

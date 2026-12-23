@@ -1,72 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#140f1c"/>
-      <stop offset="0.5" stop-color="#2b1d26"/>
-      <stop offset="1" stop-color="#5a3826"/>
+    <clipPath id="t"><path d="M492.0 256.0 L491.9 320.6 L491.7 341.3 L491.3 356.2 L490.8 368.4 L490.2 378.7 L489.4 387.9 L488.4 396.1 L487.3 403.5 L486.1 410.4 L484.6 416.7 L483.1 422.6 L481.4 428.1 L479.5 433.2 L477.4 438.0 L475.2 442.6 L472.8 446.8 L470.3 450.8 L467.5 454.6 L464.6 458.1 L461.4 461.4 L458.1 464.6 L454.6 467.5 L450.8 470.3 L446.8 472.8 L442.6 475.2 L438.0 477.4 L433.2 479.5 L428.1 481.4 L422.6 483.1 L416.7 484.6 L410.4 486.1 L403.5 487.3 L396.1 488.4 L387.9 489.4 L378.7 490.2 L368.4 490.8 L356.2 491.3 L341.3 491.7 L320.6 491.9 L256.0 492.0 L191.4 491.9 L170.7 491.7 L155.8 491.3 L143.6 490.8 L133.3 490.2 L124.1 489.4 L115.9 488.4 L108.5 487.3 L101.6 486.1 L95.3 484.6 L89.4 483.1 L83.9 481.4 L78.8 479.5 L74.0 477.4 L69.4 475.2 L65.2 472.8 L61.2 470.3 L57.4 467.5 L53.9 464.6 L50.6 461.4 L47.4 458.1 L44.5 454.6 L41.7 450.8 L39.2 446.8 L36.8 442.6 L34.6 438.0 L32.5 433.2 L30.6 428.1 L28.9 422.6 L27.4 416.7 L25.9 410.4 L24.7 403.5 L23.6 396.1 L22.6 387.9 L21.8 378.7 L21.2 368.4 L20.7 356.2 L20.3 341.3 L20.1 320.6 L20.0 256.0 L20.1 191.4 L20.3 170.7 L20.7 155.8 L21.2 143.6 L21.8 133.3 L22.6 124.1 L23.6 115.9 L24.7 108.5 L25.9 101.6 L27.4 95.3 L28.9 89.4 L30.6 83.9 L32.5 78.8 L34.6 74.0 L36.8 69.4 L39.2 65.2 L41.7 61.2 L44.5 57.4 L47.4 53.9 L50.6 50.6 L53.9 47.4 L57.4 44.5 L61.2 41.7 L65.2 39.2 L69.4 36.8 L74.0 34.6 L78.8 32.5 L83.9 30.6 L89.4 28.9 L95.3 27.4 L101.6 25.9 L108.5 24.7 L115.9 23.6 L124.1 22.6 L133.3 21.8 L143.6 21.2 L155.8 20.7 L170.7 20.3 L191.4 20.1 L256.0 20.0 L320.6 20.1 L341.3 20.3 L356.2 20.7 L368.4 21.2 L378.7 21.8 L387.9 22.6 L396.1 23.6 L403.5 24.7 L410.4 25.9 L416.7 27.4 L422.6 28.9 L428.1 30.6 L433.2 32.5 L438.0 34.6 L442.6 36.8 L446.8 39.2 L450.8 41.7 L454.6 44.5 L458.1 47.4 L461.4 50.6 L464.6 53.9 L467.5 57.4 L470.3 61.2 L472.8 65.2 L475.2 69.4 L477.4 74.0 L479.5 78.8 L481.4 83.9 L483.1 89.4 L484.6 95.3 L486.1 101.6 L487.3 108.5 L488.4 115.9 L489.4 124.1 L490.2 133.3 L490.8 143.6 L491.3 155.8 L491.7 170.7 L491.9 191.4Z"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#0d1433"/><stop offset="0.55" stop-color="#2a3a7c"/><stop offset="1" stop-color="#4fb3bd"/>
     </linearGradient>
-    <radialGradient id="sun" cx="0.5" cy="0.95" r="0.65">
-      <stop offset="0" stop-color="#f3a35c" stop-opacity="0.85"/>
-      <stop offset="0.45" stop-color="#c46a3c" stop-opacity="0.3"/>
-      <stop offset="1" stop-color="#c46a3c" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="dune1" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#4a2e22"/>
-      <stop offset="1" stop-color="#2a1a15"/>
+    <linearGradient id="m" x1="0" y1="140" x2="0" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9f1ee"/>
     </linearGradient>
-    <linearGradient id="dune2" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2c1c17"/>
-      <stop offset="1" stop-color="#160e0c"/>
-    </linearGradient>
-    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.06"/>
-    </linearGradient>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="24"/>
-    </filter>
   </defs>
-
-  <!-- Background Sky & Sun -->
-  <rect width="512" height="512" fill="url(#sky)"/>
-  <rect width="512" height="512" fill="url(#sun)"/>
-
-  <!-- Stars -->
-  <g fill="#ffffff" opacity="0.6">
-    <circle cx="95" cy="90" r="1.4"/>
-    <circle cx="160" cy="140" r="1.0"/>
-    <circle cx="210" cy="65" r="1.3"/>
-    <circle cx="310" cy="55" r="1.1"/>
-    <circle cx="365" cy="130" r="1.4"/>
-    <circle cx="420" cy="85" r="1.0"/>
-    <circle cx="110" cy="180" r="0.9"/>
-    <circle cx="410" cy="175" r="1.1"/>
+  <g>
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <circle cx="352" cy="134" r="34" fill="#ffd9a8" opacity="0.95"/>
+    <!-- the M: two peaks -->
+    <path d="M118 352 L190 190 Q200 170 212 190 L256 268 L300 190 Q312 170 322 190 L394 352" fill="none" stroke="url(#m)" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- mist drifting over their feet -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M62 340 C130 318 190 362 256 340 S384 318 450 340" stroke="#e8fbfa" stroke-opacity="0.92" stroke-width="30"/>
+      <path d="M104 394 C164 376 214 412 276 394 S370 378 420 392" stroke="#ffffff" stroke-opacity="0.55" stroke-width="24"/>
+      <path d="M162 442 C206 430 244 456 292 442 S344 434 368 440" stroke="#ffffff" stroke-opacity="0.28" stroke-width="18"/>
+    </g>
   </g>
-
-  <!-- Sun Glow on Horizon -->
-  <ellipse cx="256" cy="460" rx="200" ry="60" fill="#f0a060" opacity="0.4" filter="url(#soft)"/>
-
-  <!-- Dunes -->
-  <path d="M 0,335 C 90,305 180,315 256,335 S 420,365 512,325 L 512,512 L 0,512 Z" fill="url(#dune1)"/>
-  <path d="M 0,385 C 110,360 210,375 305,395 S 440,405 512,380 L 512,512 L 0,512 Z" fill="url(#dune2)"/>
-
-  <!-- Dynamic Island -->
-  <rect x="186" y="80" width="140" height="32" rx="16" fill="#000000" opacity="0.92"/>
-  <circle cx="204" cy="96" r="5" fill="#3b82f6"/>
-  <rect x="296" y="92" width="3" height="8" rx="1.5" fill="#60a5fa"/>
-  <rect x="302" y="89" width="3" height="14" rx="1.5" fill="#60a5fa"/>
-  <rect x="308" y="93" width="3" height="6" rx="1.5" fill="#60a5fa"/>
-
-  <!-- Wordmark "Mist" -->
-  <text x="256" y="258" text-anchor="middle"
-        font-family="SF Pro Display, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif"
-        font-size="124" font-weight="700" letter-spacing="-3" fill="#f5efe9">Mist</text>
-
-  <!-- The Dock -->
-  <rect x="166" y="340" width="180" height="42" rx="14" fill="url(#glass)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1"/>
-  <rect x="178" y="349" width="24" height="24" rx="6" fill="#f5b942"/>
-  <rect x="210" y="349" width="24" height="24" rx="6" fill="#e9e3dc"/>
-  <rect x="242" y="349" width="24" height="24" rx="6" fill="#e2683c"/>
-  <rect x="274" y="349" width="24" height="24" rx="6" fill="#22c55e"/>
-  <rect x="310" y="349" width="24" height="24" rx="6" fill="#64748b"/>
+  
 </svg>

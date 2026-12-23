@@ -45,6 +45,7 @@ mod sysset;
 mod player;
 mod idle;
 mod polkit;
+mod btagent;
 mod pane;
 mod session;
 mod keys;
@@ -86,6 +87,8 @@ use wayland_client::{globals::registry_queue_init, Connection};
 
 fn main() {
     crash::install("mist-ui");
+    // text size (and the other accessibility flags) before anything is shaped
+    theme::reload_contrast();
     // ~35 threads, mostly asleep: glibc would give each one that allocates its own malloc arena (memory freed in
     // one is not reused by the others); two arenas are plenty for a shell
     unsafe {
@@ -242,6 +245,17 @@ fn main() {
         let t0 = std::time::Instant::now();
         d.wx.paint(&mut c, &mut t, &wx, &g, &d.cfg);
         eprintln!("card {:?}", t0.elapsed());
+        // MIST_WX_PTR=x,y (card px): the pointer resting there, the fades done
+        if let Some((x, y)) = std::env::var("MIST_WX_PTR").ok().and_then(|s| s.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))) {
+            d.wx.motion(Some((x, y)));
+            d.wx.intent.engaged = true;
+            for _ in 0..2 {
+                c = gfx::Canvas::new(c.pm.width(), c.pm.height());
+                d.wx.paint(&mut c, &mut t, &wx, &g, &d.cfg);
+                std::thread::sleep(std::time::Duration::from_millis(260));
+            }
+            c = gfx::Canvas::new(c.pm.width(), c.pm.height());
+        }
         // warm (glyphs cached): what a hover repaint costs
         let t0 = std::time::Instant::now();
         d.wx.paint(&mut c, &mut t, &wx, &g, &d.cfg);
@@ -438,29 +452,36 @@ fn main() {
     }
     if args.get(1).map(|s| s.as_str()) == Some("--pane-png") {
         // a popup on a transparent w x h canvas, settled: --pane-png <name> <w> <h> <out.png> [query]
+        // MIST_PANE_LIVE=1: with the cached calendar and weather; MIST_PANE_PTR=x,y: the pointer there
         let (pn, pg) = args[2].split_once(':').unwrap_or((&args[2], ""));
         let Some(mut p) = pane::make(pn, pg) else { return eprintln!("no native pane {}", args[2]) };
         if let Some(q) = args.get(6) {
             p.seed(q);
         }
         let (w, h): (u32, u32) = (args[3].parse().unwrap(), args[4].parse().unwrap());
-        let (ap, cal) = (apps::Apps::load(), serde_json::Value::Null);
+        let live = |f: &str| std::env::var_os("MIST_PANE_LIVE").and_then(|_| std::fs::read_to_string(format!("{}/.cache/mist/{f}", std::env::var("HOME").unwrap_or_default())).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(serde_json::Value::Null);
+        let (ap, cal, wx) = (apps::Apps::load(), live("calendar.json"), live("weather.json"));
         let (mut t, mut ic, mut im, mut hid) = (text::Text::new(), apps::Icons::new(), img::Images::new(), std::collections::HashMap::new());
         let mut c = gfx::Canvas::new(w, h);
         let bst = bar::BarState { net: "ethernet".into(), ..Default::default() };
         loop {
-            let mut cx = pane::Ctx { t: &mut t, cal: &cal, icons: &mut ic, imgs: &mut im, apps: &ap, notif_hidden: &mut hid, ctrl: false, shift: false, st: &bst, players: &[], phone_name: "", wx: &serde_json::Value::Null };
+            let mut cx = pane::Ctx { t: &mut t, cal: &cal, icons: &mut ic, imgs: &mut im, apps: &ap, notif_hidden: &mut hid, ctrl: false, shift: false, st: &bst, players: &[], phone_name: "", wx: &wx };
             p.paint(&mut c, &mut cx);
             if !p.animating() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(16));
         }
+        if let Some((x, y)) = std::env::var("MIST_PANE_PTR").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?)))) {
+            let mut cx = pane::Ctx { t: &mut t, cal: &cal, icons: &mut ic, imgs: &mut im, apps: &ap, notif_hidden: &mut hid, ctrl: false, shift: false, st: &bst, players: &[], phone_name: "", wx: &wx };
+            p.pointer(pane::Ptr::Motion, x, y, &mut cx);
+            p.paint(&mut c, &mut cx);
+        }
         // MIST_BENCH=n: the settled paint's average time
         if let Some(n) = std::env::var("MIST_BENCH").ok().and_then(|v| v.parse::<u32>().ok()) {
             let t0 = std::time::Instant::now();
             for _ in 0..n {
-                let mut cx = pane::Ctx { t: &mut t, cal: &cal, icons: &mut ic, imgs: &mut im, apps: &ap, notif_hidden: &mut hid, ctrl: false, shift: false, st: &bst, players: &[], phone_name: "", wx: &serde_json::Value::Null };
+                let mut cx = pane::Ctx { t: &mut t, cal: &cal, icons: &mut ic, imgs: &mut im, apps: &ap, notif_hidden: &mut hid, ctrl: false, shift: false, st: &bst, players: &[], phone_name: "", wx: &wx };
                 p.paint(&mut c, &mut cx);
             }
             eprintln!("paint {:.2} ms", t0.elapsed().as_secs_f64() * 1000.0 / n.max(1) as f64);
@@ -525,6 +546,9 @@ fn main() {
         let _ = std::process::Command::new(&c[0]).args(&c[1..]).spawn();
     }
     if std::env::var("MIST_UI_DEBUG").is_ok() { eprintln!("dbg: before App::new"); }
+    if !test {
+        wallpapers::reset_preview();
+    }
     let mut app = app::App::new(&globals, &qh, req_tx, test, phone, ntx, mdtx);
     app.tx = Some(tx.clone());
     lh.insert_source(rx, |e, _, app: &mut app::App| {
@@ -561,6 +585,7 @@ fn main() {
         // in a window on another desktop (mist-try) the host session keeps its own polkit agent
         if !idle::try_mode() {
             polkit::spawn(tx.clone());
+            btagent::spawn(tx.clone());
         }
         idle::screensaver(tx.clone());
     }

@@ -61,6 +61,15 @@ pub fn data(w: &Window) -> &WinData {
     w.user_data().get::<WinData>().unwrap()
 }
 
+/// xdg Fullscreen state (as asked, not yet as drawn) / X11 _NET_WM_STATE_FULLSCREEN.
+pub fn is_fullscreen(w: &Window) -> bool {
+    match (w.toplevel(), w.x11_surface()) {
+        (Some(t), _) => t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen)),
+        (_, Some(x)) => x.is_fullscreen(),
+        _ => false,
+    }
+}
+
 impl MistComp {
     /// The output under the pointer (else the first one).
     pub fn active_output(&self) -> Option<Output> {
@@ -658,6 +667,19 @@ impl MistComp {
                 self.config = crate::config::load();
                 tracing::info!("config reloaded: {} binds", self.config.binds.len());
                 self.apply_output_conf();
+                crate::decor::load_text_scale();
+                self.dirty = true;
+                // pointer size and reduced motion apply at once
+                crate::anim::set_enabled(self.config.animations);
+                // sticky keys turned off: nothing stays latched
+                if !self.config.sticky_keys && self.sticky.any() {
+                    self.sticky_release(self.start_time.elapsed().as_millis() as u32);
+                }
+                if let Some(u) = self.udev.as_mut() {
+                    if u.cursors.set_size(self.config.cursor_size) {
+                        self.dirty = true;
+                    }
+                }
                 // the keyboard layout (Mist Settings > Czas i język) applies at once
                 if let Some(kb) = self.seat.get_keyboard() {
                     let (layout, variant, options) = self.config.keyboard.clone();
@@ -703,7 +725,7 @@ impl MistComp {
             }
             Action::Fullscreen => {
                 if let Some(w) = focused {
-                    self.toggle_max(&w, true);
+                    self.set_fullscreen(&w, !is_fullscreen(&w));
                 }
             }
             Action::Dropdown(cmd) => self.dropdown(&cmd),
@@ -765,11 +787,7 @@ impl MistComp {
     pub fn game_fullscreen_on(&self, o: &Output) -> bool {
         let Some(og) = self.space.output_geometry(o) else { return false };
         self.space.elements().any(|w| {
-            let full = match (w.toplevel(), w.x11_surface()) {
-                (Some(t), _) => t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen)),
-                (_, Some(x)) => x.is_fullscreen(),
-                _ => false,
-            };
+            let full = is_fullscreen(w);
             full && self.space.element_location(w).is_some_and(|l| og.contains(l)) && self.rule_of(w).game
         })
     }
@@ -777,13 +795,47 @@ impl MistComp {
     pub fn fullscreen_on(&self, o: &Output) -> bool {
         let Some(og) = self.space.output_geometry(o) else { return false };
         self.space.elements().any(|w| {
-            let full = match (w.toplevel(), w.x11_surface()) {
-                (Some(t), _) => t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen)),
-                (_, Some(x)) => x.is_fullscreen(),
-                _ => false,
-            };
+            let full = is_fullscreen(w);
             full && self.space.element_location(w).is_some_and(|l| og.contains(l))
         })
+    }
+
+    /// A client asks for fullscreen or out of it. A maximized window goes fullscreen too (it kept its
+    /// maximized size before, a game asking from there stayed windowed), its floating size stays remembered.
+    pub fn set_fullscreen(&mut self, w: &Window, on: bool) {
+        if is_fullscreen(w) == on {
+            return;
+        }
+        if !on {
+            self.toggle_max(w, true);
+            return;
+        }
+        let floating = data(w).restore.borrow_mut().take();
+        self.toggle_max(w, true);
+        if let Some(r) = floating {
+            *data(w).restore.borrow_mut() = Some(r);
+        }
+    }
+
+    /// The fullscreen game with the keyboard keeps the pointer on its monitor (menus and inventories have a
+    /// visible cursor that would otherwise wander to the next screen); holding Super lets it out.
+    pub fn game_confine(&self) -> Option<Rectangle<i32, Logical>> {
+        if self.seat.get_keyboard().is_some_and(|k| k.modifier_state().logo) {
+            return None;
+        }
+        self.game_area()
+    }
+
+    /// The monitor of the focused fullscreen game, whether or not Super lets the pointer out right now.
+    pub fn game_area(&self) -> Option<Rectangle<i32, Logical>> {
+        if self.locked || self.anim.overview.is_some() {
+            return None;
+        }
+        let w = self.focused_window().filter(is_fullscreen)?;
+        if !self.rule_of(&w).confine {
+            return None;
+        }
+        self.space.output_geometry(&self.output_of(&w)?)
     }
 
     /// Maximize to the usable area (bar / dock excluded) or fullscreen to the whole output; again restores.

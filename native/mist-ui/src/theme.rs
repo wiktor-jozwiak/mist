@@ -243,6 +243,47 @@ pub fn high_contrast() -> bool {
 static HC: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 pub fn reload_contrast() {
     HC.store(read_contrast() as u8, std::sync::atomic::Ordering::Relaxed);
+    RM.store(read_reduced_motion() as u8, std::sync::atomic::Ordering::Relaxed);
+    crate::text::set_scale(read_text_scale());
+}
+
+// Text size (accessibility): settings.json {"text_scale": 1.25}, MIST_TEXT_SCALE overrides.
+fn read_text_scale() -> f32 {
+    match std::env::var("MIST_TEXT_SCALE") {
+        Ok(v) => v.parse().unwrap_or(1.0),
+        Err(_) => std::fs::read_to_string(format!("{}/.config/mist/settings.json", std::env::var("HOME").unwrap_or_default()))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| v["text_scale"].as_f64())
+            .unwrap_or(1.0) as f32,
+    }
+}
+
+// Reduced motion (accessibility): ~/.config/mist/settings.json {"motion": "reduced"}, MIST_MOTION=reduced
+// overrides. Every tweened value (anim::Anim::set) jumps to its target instead of easing. Read again by
+// reload_contrast, so the same `msg ui settings` and settings.json watch that apply contrast apply this.
+pub fn reduce_motion() -> bool {
+    use std::sync::atomic::Ordering;
+    match RM.load(Ordering::Relaxed) {
+        0 => false,
+        1 => true,
+        _ => {
+            let on = read_reduced_motion();
+            RM.store(on as u8, Ordering::Relaxed);
+            on
+        }
+    }
+}
+// 2 = not read yet
+static RM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+fn read_reduced_motion() -> bool {
+    match std::env::var("MIST_MOTION") {
+        Ok(v) => v == "reduced",
+        Err(_) => std::fs::read_to_string(format!("{}/.config/mist/settings.json", std::env::var("HOME").unwrap_or_default()))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .is_some_and(|v| v["motion"] == "reduced"),
+    }
 }
 fn read_contrast() -> bool {
     match std::env::var("MIST_CONTRAST") {

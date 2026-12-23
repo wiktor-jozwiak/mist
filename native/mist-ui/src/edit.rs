@@ -213,7 +213,8 @@ impl LineEdit {
         let cy = y + h / 2.0;
         if self.text.is_empty() && !placeholder.is_empty() {
             let pw = t.width(placeholder, st);
-            let px = if center { x + (w - pw) / 2.0 } else { x };
+            // clear of the caret, which stands at the start
+            let px = if center { x + (w - pw) / 2.0 } else if focused { x + 4.0 } else { x };
             clip_text(c, t, px, cy, x, w, placeholder, st, fg.alpha(0.55));
         }
         let tw = t.width(&self.text, vst);

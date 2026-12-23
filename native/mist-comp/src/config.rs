@@ -9,6 +9,9 @@
 //!   env   XCURSOR_SIZE 24
 //!   keyboard pl                                 xkb layout[,layout2] [variant] [options]
 //!   numlock on                                  Num Lock on at start
+//!   cursor_size 24|32|48|64                     pointer size in pixels (accessibility); also exported as XCURSOR_SIZE to children
+//!   sticky_keys on|off                          Shift / Ctrl / Alt tapped one at a time stay down for the next key
+//!   animations on|off                           window open / close / workspace motion (off = reduced motion)
 //!   vrr fullscreen|off                          adaptive sync only while a fullscreen window is shown
 //!   swallow on                                  a window started from a terminal hides it until it closes
 //!   middle_click_paste off                      no primary selection (Hyprland misc.middle_click_paste)
@@ -213,6 +216,12 @@ pub struct Config {
     /// a `keyboard` line was given
     pub keyboard_set: bool,
     pub numlock: bool,
+    /// pointer size in px (0: XCURSOR_SIZE or 24)
+    pub cursor_size: u32,
+    /// compositor motion (`animations off`: windows and workspaces just appear)
+    pub animations: bool,
+    /// Shift / Ctrl / Alt tapped one at a time (accessibility)
+    pub sticky_keys: bool,
     pub middle_click_paste: bool,
     /// hide the terminal a window was started from (Hyprland misc.enable_swallow)
     pub swallow: bool,
@@ -297,7 +306,7 @@ pub fn safe_mode() -> bool {
 }
 
 pub fn parse(text: &str) -> Config {
-    let mut c = Config { keyboard: ("us".into(), String::new(), String::new()), middle_click_paste: true, swipe_fingers: 3, ..Default::default() };
+    let mut c = Config { keyboard: ("us".into(), String::new(), String::new()), middle_click_paste: true, animations: true, swipe_fingers: 3, ..Default::default() };
     for (n, raw) in text.lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -381,6 +390,21 @@ pub fn parse(text: &str) -> Config {
             }
             "numlock" => {
                 c.numlock = rest == "on";
+                matches!(rest, "on" | "off")
+            }
+            "cursor_size" => match rest.parse::<u32>() {
+                Ok(n) if (16..=128).contains(&n) => {
+                    c.cursor_size = n;
+                    true
+                }
+                _ => false,
+            },
+            "sticky_keys" => {
+                c.sticky_keys = rest == "on";
+                matches!(rest, "on" | "off")
+            }
+            "animations" => {
+                c.animations = rest != "off";
                 matches!(rest, "on" | "off")
             }
             "pointer" => {
@@ -634,6 +658,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn accessibility_lines() {
+        let c = parse("");
+        assert!(c.animations && c.cursor_size == 0, "defaults: motion on, size unset");
+        let c = parse("cursor_size 48\nanimations off");
+        assert!(!c.animations && c.cursor_size == 48);
+        // out of range / junk: ignored, default kept
+        let c = parse("cursor_size 2000\nanimations maybe");
+        assert_eq!(c.cursor_size, 0);
+        let c = parse("cursor_size abc");
+        assert_eq!(c.cursor_size, 0);
+    }
 
     #[test]
     fn mouse_mod_line() {

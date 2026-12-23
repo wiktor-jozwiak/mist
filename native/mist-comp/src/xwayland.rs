@@ -182,17 +182,13 @@ impl XwmHandler for MistComp {
 
     fn fullscreen_request(&mut self, _: XwmId, x: X11Surface) {
         if let Some(w) = self.x11_window(&x) {
-            if !x.is_fullscreen() {
-                self.toggle_max(&w, true);
-            }
+            self.set_fullscreen(&w, true);
         }
     }
 
     fn unfullscreen_request(&mut self, _: XwmId, x: X11Surface) {
         if let Some(w) = self.x11_window(&x) {
-            if x.is_fullscreen() {
-                self.toggle_max(&w, true);
-            }
+            self.set_fullscreen(&w, false);
         }
     }
 

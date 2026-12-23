@@ -98,6 +98,10 @@ pub struct MistComp {
     pub special_on: Option<String>,
     /// Super went down and nothing else since (release binds)
     pub super_alone: bool,
+    /// outputs the user turned off (wlr-output-management, `output NAME off`)
+    pub off_outputs: Vec<smithay::output::Output>,
+    /// sticky keys (comp.conf `sticky_keys on`)
+    pub sticky: crate::sticky::Sticky,
     /// a workspace swipe in progress
     pub swipe: Option<Swipe>,
     /// a button whose press the overview took: its release is the overview's too
@@ -203,6 +207,7 @@ impl MistComp {
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
         let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
         let config = crate::config::load();
+        crate::decor::load_text_scale();
         let protocols = crate::handlers::protocols::Protocols::new(&dh, config.middle_click_paste);
         let extra = crate::handlers::extra::Extra::new(&dh, config.middle_click_paste.then_some(&protocols.primary_selection), config.fifo);
         let lock_manager = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
@@ -231,6 +236,11 @@ impl MistComp {
             // `~/` expands like in a shell
             std::env::set_var(k, v.replace("~/", &format!("{home}/")));
         }
+        // children (and the clients that read it) start with the chosen pointer size
+        if config.cursor_size > 0 {
+            std::env::set_var("XCURSOR_SIZE", config.cursor_size.to_string());
+        }
+        crate::anim::set_enabled(config.animations);
         let (layout, variant, options) = &config.keyboard;
         let xkb = smithay::input::keyboard::XkbConfig {
             layout,
@@ -310,6 +320,8 @@ impl MistComp {
             special_on: None,
             ws_changed: false,
             super_alone: false,
+            off_outputs: Vec::new(),
+            sticky: Default::default(),
             swipe: None,
             swallow_button: None,
             ev_layout: String::new(),

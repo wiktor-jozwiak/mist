@@ -31,8 +31,8 @@ pub const CARD_PAD: f32 = 40.0; // the weather card's window: room for its shado
 // card palette: shades of white + one accent (teal) + one warning (amber); red only when really bad
 pub const FG: Rgba = Rgba(244.0 / 255.0, 247.0 / 255.0, 251.0 / 255.0, 0.97);
 pub const FG2: Rgba = Rgba(222.0 / 255.0, 230.0 / 255.0, 242.0 / 255.0, 0.86);
-pub const MUTED: Rgba = Rgba(206.0 / 255.0, 216.0 / 255.0, 232.0 / 255.0, 0.74);
-pub const FAINT: Rgba = Rgba(196.0 / 255.0, 208.0 / 255.0, 226.0 / 255.0, 0.6);
+pub const MUTED: Rgba = Rgba(206.0 / 255.0, 216.0 / 255.0, 232.0 / 255.0, 0.86);
+pub const FAINT: Rgba = Rgba(196.0 / 255.0, 208.0 / 255.0, 226.0 / 255.0, 0.80);
 pub const ACC: Rgba = Rgba::rgb8(0x8a, 0xd6, 0xd0, 1.0);
 pub const WARN: Rgba = Rgba::rgb8(0xec, 0xc4, 0x8e, 1.0);
 pub const BAD: Rgba = Rgba::rgb8(0xee, 0x95, 0xa3, 1.0);
@@ -94,6 +94,8 @@ pub fn ascent(t: &mut Text, s: &Style) -> f32 {
 }
 // a text whose line box starts at (x, y); `raised` = CTxt's 1 px shadow; `max` = width with elide
 pub fn text(c: &mut Canvas, t: &mut Text, x: f32, y: f32, s: &str, sty: &Style, col: Rgba, raised: bool, max: Option<f32>) -> f32 {
+    let fitted = max.map(|m| t.fit(s, sty, m));
+    let sty = fitted.as_ref().unwrap_or(sty);
     let s = match max {
         Some(m) if t.width(s, sty) > m => crate::bar::elide(t, s, sty, m),
         _ => s.to_string(),
@@ -1144,6 +1146,8 @@ impl Desk {
             _ => ("Gotowość".into(), ns(&g["ready"]), g["level"].as_str().unwrap_or("").into(), "na 100".into(), level(ready)),
         };
         let steps = num(&g["steps"]);
+        // today's plan is a hard one? (None: no plan) The footer's advice follows the plan, so the two cards agree
+        let hard = g["workoutKind"].as_str().map(|k| matches!(k, "tempo" | "intervals" | "race"));
         let vital = |k: &str| -> Option<(&'static str, String, &'static str, &'static str, bool)> {
             Some(match k {
                 "sleep" => ("sen", sleep_txt.clone(), "", "sen", sleep_sec > 0.0 && sleep_h < 6.5),
@@ -1182,15 +1186,15 @@ impl Desk {
             _ if bb.map(|b| b < 25.0).unwrap_or(false) => ("bolt", BAD, "Mało energii — odpuść intensywność".into()),
             _ if hrv_delta <= -5.0 => ("activity", WARN, format!("HRV {} ms poniżej średniej 7 dni", hrv_delta.abs())),
             _ if sleep_sec > 0.0 && sleep_h < 6.5 => ("zzz", WARN, format!("Krótka noc: {}", sleep_txt.replace(':', " h "))),
-            _ if stress.unwrap_or(0.0) > 50.0 => ("leaf", WARN, "Podwyższony stres — zwolnij".into()),
-            _ if ready.unwrap_or(0.0) >= 70.0 => ("check", ACC, "Gotowy na mocny trening".into()),
+            _ if stress.unwrap_or(0.0) > 50.0 && hard != Some(true) => ("leaf", WARN, "Podwyższony stres — zwolnij".into()),
+            _ if ready.unwrap_or(0.0) >= 70.0 && hard != Some(false) => ("check", ACC, "Gotowy na mocny trening".into()),
             _ => ("leaf", ACC, "Dzień na spokojne tempo".into()),
         };
         Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((hero.4.alpha(0.20), 0.18, 0.22, 0.7)));
         // header: caps title · steps (fades out while hovered: the adjust button sits there)
         caps(c, t, cx, cy, &hero.0, FAINT, None);
         let ro = self.fx.v("garmin.hdr", if hov && !editing { 0.0 } else { 1.0 }, 160.0, Ease::Linear);
-        let right = if g["stale"].as_bool().unwrap_or(false) { format!("dane z {}", crate::data::hm(g["at"].as_i64().unwrap_or(0))) } else { steps.map(|s| format!("{} kroków", thousands(s))).unwrap_or_default() };
+        let right = if g["stale"].as_bool().unwrap_or(false) { format!("dane z {}", crate::data::hm(g["at"].as_i64().unwrap_or(0))) } else { steps.filter(|s| *s > 0.0).map(|s| format!("{} kroków", thousands(s))).unwrap_or_default() };
         if ro > 0.0 && !right.is_empty() {
             let rs = st(11.0, 550.0);
             let rw = width(t, &right, &rs);
@@ -1212,12 +1216,17 @@ impl Desk {
         {
             let (bx, by) = (cx, cy + BAND_Y - 14.0);
             let ls = st(11.0, 550.0);
+            let vs = st(13.0, 650.0).tnum();
+            let now_v = series.last().map(|v| format!("{}", *v as i64)).unwrap_or_default();
+            let vw = width(t, &now_v, &vs);
             let lw = width(t, "Body Battery", &ls);
-            text(c, t, bx + cw - lw, by, "Body Battery", &ls, MUTED, true, None);
-            let (ox, oy, ch) = (bx, by + 16.0, 54.0);
+            let up = ascent(t, &vs) - ascent(t, &ls);
+            text(c, t, bx + cw - vw - 5.0 - lw, by, "Body Battery", &ls, MUTED, true, None);
+            text(c, t, bx + cw - vw, by - up, &now_v, &vs, bb_col, true, None);
+            let (ox, oy, ch) = (bx, by + 16.0, 42.0);
             let n = series.len();
             if n >= 2 {
-                let (pw, ph) = (cw - 36.0, ch - 8.0);
+                let (pw, ph) = (cw - 9.0, ch - 8.0);
                 let px = |i: usize| ox + i as f32 / (n - 1) as f32 * pw + 2.0;
                 let py = |v: f64| oy + 4.0 + ph - v as f32 / 100.0 * ph;
                 let mut pb = PathBuilder::new();
@@ -1236,39 +1245,41 @@ impl Desk {
                 if let Some(l) = line {
                     stroke(c, &l, 2.0, bb_col.alpha(0.95), true);
                 }
-                // the last value: a lit dot and its number
+                // the last value: a lit dot (its number is next to the title)
                 let (lx, ly) = (px(n - 1), py(series[n - 1]));
                 for (r, a) in [(6.5, 0.12), (5.0, 0.22), (4.0, 0.35)] {
                     circle(c, lx, ly, r, bb_col.alpha(a * 0.8));
                 }
                 circle(c, lx, ly, 3.2, WHITE);
-                let vs = st(13.0, 600.0);
-                let vh = line_h(t, &vs);
-                let vy = ly.clamp(oy + 10.0, oy + ch - 8.0);
-                text(c, t, lx + 9.0, vy - vh / 2.0, &format!("{}", series[n - 1] as i64), &vs, bb_col, false, None);
+                // the time axis: how far back the curve goes, and now; clock times when the watch has not synced
+                // for a while (the last reading is not "now")
+                let now = crate::data::now();
+                let (from, to) = (g["bbFrom"].as_i64(), g["bbTo"].as_i64());
+                let (a, b) = match (from, to) {
+                    (Some(a), Some(b)) if now - b > 2700 => (crate::data::hm(a), crate::data::hm(b)),
+                    _ => (format!("{} godz. temu", from.map(|a| ((now - a) as f64 / 3600.0).round().clamp(1.0, 24.0)).unwrap_or(24.0)), "teraz".to_string()),
+                };
+                let ts = st(10.0, 550.0);
+                text(c, t, ox, oy + ch + 1.0, &a, &ts, FAINT, true, None);
+                let nw = width(t, &b, &ts);
+                text(c, t, ox + cw - nw, oy + ch + 1.0, &b, &ts, FAINT, true, None);
             }
         }
-        // four vitals in one quiet strip; a dot flags the one that is off
+        // four vitals in one quiet strip; the one that is off has its value in amber
         {
             let vw = cw / vitals.len().max(1) as f32;
             let vy = cy + BAND_Y + 72.0;
             for (i, v) in vitals.iter().enumerate() {
                 let vx = cx + i as f32 * vw;
                 let vs = st(18.0, 550.0).tnum();
-                let w1 = text(c, t, vx, vy, &v.1, &vs, if hot == v.0 { ACC } else { FG }, true, None);
+                let w1 = text(c, t, vx, vy, &v.1, &vs, if hot == v.0 { ACC } else if v.4 { WARN } else { FG }, true, None);
                 if !v.2.is_empty() {
                     let us = st(11.0, 500.0);
                     let b = vy + ascent(t, &vs) - ascent(t, &us);
                     text(c, t, vx + w1 + 2.0, b, v.2, &us, MUTED, true, None);
                 }
                 let ls = st(11.0, 550.0);
-                let lh = line_h(t, &ls);
-                let mut lx = vx;
-                if v.4 {
-                    circle(c, vx + 2.5, vy + 25.0 + lh / 2.0, 2.5, WARN);
-                    lx += 5.0 + 5.0;
-                }
-                text(c, t, lx, vy + 25.0, v.3, &ls, MUTED, true, None);
+                text(c, t, vx, vy + 25.0, v.3, &ls, MUTED, true, None);
             }
         }
         if self.cfg.s("garmin", "foot") == "insight" || !hot.is_empty() {
@@ -1338,9 +1349,13 @@ impl Desk {
             let pw = width(t, p5, &ps);
             text(c, t, cx + cw - pw, base - 20.0, p5, &ps, FG, true, None);
             let ls = st(11.0, 500.0);
-            let lw = width(t, "prognoza", &ls);
+            // what the time is for; the short form when the line next to the hero needs the room
+            let sub_w = width(t, &hero.3, &ls);
+            let room = cw - hw - 10.0 - sub_w - 8.0;
+            let lab = if width(t, "prognoza 5 km", &ls) <= room { "prognoza 5 km" } else { "5 km" };
+            let lw = width(t, lab, &ls);
             let psh = line_h(t, &ps);
-            text(c, t, cx + cw - lw, base - 20.0 + psh, "prognoza", &ls, MUTED, true, None);
+            text(c, t, cx + cw - lw, base - 20.0 + psh, lab, &ls, MUTED, true, None);
         }
         // the days that are left (today ringed, race day flagged), else this week
         let strip_on = show.iter().any(|x| x == "strip");

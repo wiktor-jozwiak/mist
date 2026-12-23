@@ -61,7 +61,7 @@ fn enc(s: &str) -> String {
 pub fn geo(name: &str, lang: &str) {
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=6&language={}&format=json", enc(name.trim()), if lang.is_empty() { "en" } else { lang });
     let out: Vec<J> = get_json(&url, 8).ok().and_then(|v| v["results"].as_array().cloned()).unwrap_or_default().iter().map(|r| {
-        json!({"city": r["name"], "region": r["admin1"], "country": r["country"], "lat": r["latitude"], "lon": r["longitude"]})
+        json!({"city": r["name"], "district": r["admin2"], "region": r["admin1"], "country": r["country"], "lat": r["latitude"], "lon": r["longitude"]})
     }).collect();
     println!("{}", J::Array(out));
 }
@@ -139,9 +139,9 @@ fn weather() -> R<J> {
         "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}\
          &current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,cloud_cover,is_day\
          ,precipitation,rain,showers,snowfall,wind_direction_10m,wind_gusts_10m,visibility\
-         &minutely_15=precipitation,snowfall\
+         &minutely_15=precipitation\
          &hourly=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation_probability\
-         ,precipitation,snowfall,cloud_cover,visibility,wind_speed_10m,wind_gusts_10m,wind_direction_10m,is_day,snow_depth\
+         ,precipitation,rain,showers,snowfall,cloud_cover,visibility,wind_speed_10m,wind_gusts_10m,wind_direction_10m,is_day,snow_depth\
          &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset\
          ,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,sunshine_duration,uv_index_max\
          &timezone=auto&forecast_days=5&forecast_minutely_15=8",
@@ -158,8 +158,7 @@ fn weather() -> R<J> {
         .as_array()
         .into_iter()
         .flatten()
-        .zip(m["snowfall"].as_array().into_iter().flatten())
-        .map(|(p, s)| ((fz(p) + fz(s) * 0.7) * 100.0).round_ties_even() / 100.0)
+        .map(|p| (fz(p) * 100.0).round_ties_even() / 100.0)
         .collect();
     let names = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"];
     let times = d["time"].as_array().cloned().unwrap_or_default();
@@ -195,7 +194,7 @@ fn weather() -> R<J> {
         let t = tz.from_local_datetime(&n).earliest().map(|x| x.timestamp()).unwrap_or(0);
         hourly.push(json!({"t": t, "temp": r1(gf("temperature_2m")), "feels": r0(gf("apparent_temperature")),
             "hum": g("relative_humidity_2m", json!(0)), "code": g("weather_code", json!(0)), "pop": g("precipitation_probability", json!(0)),
-            "pr": g("precipitation", json!(0)), "sn": g("snowfall", json!(0)), "cloud": g("cloud_cover", json!(0)),
+            "liquid": gf("rain") + gf("showers"), "pr": g("precipitation", json!(0)), "sn": g("snowfall", json!(0)), "cloud": g("cloud_cover", json!(0)),
             "vis": g("visibility", json!(50000)), "wind": r0(gf("wind_speed_10m")), "gust": r0(gf("wind_gusts_10m")),
             "dir": g("wind_direction_10m", json!(0)), "day": g("is_day", json!(0)), "depth": g("snow_depth", json!(0))}));
     }
@@ -206,7 +205,7 @@ fn weather() -> R<J> {
         "cloud": c["cloud_cover"], "day": c["is_day"], "desc": wmo(c["weather_code"].as_i64().unwrap_or(-1)),
         "sunrise": tail5(&d["sunrise"][0]), "sunset": tail5(&d["sunset"][0]), "days": days,
         // live state for the animated card: mm in the last 15 min, cm of snow, wind from (deg), gusts, visibility (m)
-        "precip": or0(&c["precipitation"]), "snow": or0(&c["snowfall"]),
+        "liquid": fz(&c["rain"]) + fz(&c["showers"]), "precip": or0(&c["precipitation"]), "snow": or0(&c["snowfall"]),
         "windDir": or0(&c["wind_direction_10m"]), "gust": r0(fz(&c["wind_gusts_10m"])),
         "vis": c["visibility"], "soon": soon, "hourly": hourly,
         "snowDepth": cur.map(|x| x["depth"].clone()).unwrap_or(json!(0)),

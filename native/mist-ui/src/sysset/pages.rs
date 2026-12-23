@@ -190,7 +190,12 @@ pub enum Act {
     Accent(u32),
     Theme(String),
     Contrast(bool),
+    Motion(bool),
+    TextScale(u32),
     Night(bool),
+    Airplane(bool),
+    Vpn(String, bool),
+    Output(String, bool),
     Dnd(bool),
     NotifClear,
     WallLive(String),
@@ -239,6 +244,9 @@ pub enum Act {
     Passwd,
     Update,
     CheckUpdates,
+    // install the newest Mist release / restart the shell and Settings on it
+    MistUpdate,
+    MistRestart,
     Open(String),
     EditComp,
     // record a shortcut for this bind (keys, action) / a new one (None) for the typed command
@@ -262,6 +270,8 @@ pub enum Ctl {
     Seg(Vec<(String, bool, Act)>),
     // chips under the title (they wrap)
     Chips(Vec<(String, bool, Act)>),
+    // colours to pick from, the chosen one's name on their left
+    Dots(Vec<(Rgba, String, bool, Act)>),
     Slider(f32, Sl, bool, Act),
     Button(String, Act, Btn),
     Buttons(Vec<(String, Act, Btn)>),
@@ -324,6 +334,8 @@ pub enum Block {
     Swatches(Vec<(u32, &'static str, bool)>),
     // the desktop in small: wallpaper, date, clock and the cards as set
     DeskPreview,
+    // the widgets as tiles: (key, on the desktop)
+    Gallery { title: String, hint: String, items: Vec<(&'static str, bool)> },
     Tiles(Vec<Tile>),
     Note(String),
 }
@@ -378,7 +390,7 @@ fn opt_icon(key: &str) -> &'static str {
 }
 pub fn place_label(v: &Value) -> String {
     let mut s = v["city"].as_str().unwrap_or("").to_string();
-    for k in ["region", "country"] {
+    for k in ["district", "region", "country"] {
         if let Some(x) = v[k].as_str().filter(|x| !x.is_empty() && *x != s) {
             s.push_str(", ");
             s.push_str(x);
@@ -394,7 +406,9 @@ impl Settings {
         let Some(gr) = groups(card).into_iter().find(|g| g.key == key) else { return Row::new(icon, title, sub, Ctl::None) };
         let cur = self.cfg.opt(card, key);
         let short = gr.opts.len() <= 4 && gr.opts.iter().map(|o| o.1.chars().count()).sum::<usize>() <= 40;
-        let ctl = if gr.multi {
+        let ctl = if key == "clockc" {
+            Ctl::Dots(gr.opts.iter().map(|(v, l)| (crate::desktop::clock_colour(v.as_str().unwrap_or("")), l.to_string(), *v == cur, Act::Desk(card, key, v.clone()))).collect())
+        } else if gr.multi {
             let on = cur.as_array().cloned().unwrap_or_default();
             Ctl::Chips(gr.opts.iter().map(|(v, l)| (l.to_string(), on.contains(v), Act::DeskChip(card, key, v.clone()))).collect())
         } else if gr.opts.len() == 2 && gr.opts.iter().any(|o| o.0 == "show") && gr.opts.iter().any(|o| o.0 == "hide") {
@@ -412,7 +426,7 @@ impl Settings {
     fn place_blocks(&self, b: &mut Vec<Block>) {
         let d = &self.d;
         b.push(Block::Card(vec![
-            Row::new("map-pin", "Miejsce pogody", if d.place.is_empty() { "Nie ustawiono" } else { &d.place }, Ctl::Field(Fid::Place, "Szukaj miasta…")),
+            Row::new("map-pin", "Miejsce pogody", if d.place.is_empty() { "Nie ustawiono" } else { &d.place }, Ctl::Field(Fid::Place, "Miasto lub 52.23, 21.01")),
             Row::new("world", "Wykrywaj z adresu IP", "Miasto z ipinfo.io, które widzi Twój adres IP; wybrane miasto to wyłącza", Ctl::Toggle(d.place_auto, Act::PlaceAuto)),
         ]));
         if self.place_q.text.trim().chars().count() >= 2 {
@@ -446,7 +460,7 @@ impl Settings {
                     None => upd,
                 };
                 if let Some(v) = mist_new {
-                    b.push(Block::Card(vec![mist_row(v)]));
+                    b.push(Block::Card(vec![mist_row(v, &d.mistup)]));
                 }
                 let snd = d.snd.as_ref().and_then(|s| s.sinks.iter().find(|x| x.name == s.sink)).map(|x| format!("{} · {}%", x.desc, (x.vol * 100.0).round())).unwrap_or_else(|| "…".into());
                 b.push(Block::Caption("Na skróty".into()));
@@ -489,6 +503,14 @@ impl Settings {
                         Row::new("zoom-in", "Skalowanie", if comp { "Rozmiar tekstu, aplikacji i elementów" } else { "Ustawiane w konfiguracji Hyprlanda" }, if comp { Ctl::Chips(scales) } else { Ctl::Text(format!("{}%", (m.scale * 100.0).round())) }),
                         Row::new("layout-grid", "Położenie", "Od lewej, w pikselach logicznych", Ctl::Text(format!("{}, {}", m.x, m.y))),
                     ]));
+                    // not the shell's monitor: the dock and the island would go with it
+                    if comp && d.mons.len() > 1 && m.name != crate::paths::primary_monitor() {
+                        b.push(Block::Card(vec![Row::new("device-desktop", "Obraz na tym monitorze", "Okna przejdą na inny monitor", Ctl::Button("Wyłącz monitor".into(), Act::Output(m.name.clone(), false), Btn::Plain))]));
+                    }
+                }
+                for name in &d.mons_off {
+                    b.push(Block::Caption(name.clone()));
+                    b.push(Block::Card(vec![Row::new("device-desktop", "Monitor wyłączony", "Zostaje wyłączony do odłączenia albo ponownego uruchomienia", Ctl::Button("Włącz monitor".into(), Act::Output(name.clone(), true), Btn::Plain))]));
                 }
                 if d.mons.len() > 1 {
                     let cur = crate::paths::primary_monitor();
@@ -645,7 +667,7 @@ impl Settings {
                 };
                 b.push(Block::Card(d.info.iter().map(|(k, v)| Row::new(icon(k), k, "", Ctl::Text(v.clone()))).collect()));
                 if let Some(v) = &d.mistver {
-                    b.push(Block::Card(vec![mist_row(v)]));
+                    b.push(Block::Card(vec![mist_row(v, &d.mistup)]));
                 }
                 b.push(Block::Card(vec![
                     Row::new("heart", "Wesprzyj projekt", "github.com/sponsors/wiktor-jozwiak", Ctl::Button("Sponsoruj".into(), Act::Url("https://github.com/sponsors/wiktor-jozwiak".into()), Btn::Plain)),
@@ -712,6 +734,7 @@ impl Settings {
                             lines: vec![if n.up { format!("{kind} · {} · połączono z Internetem", n.dev) } else { kind.to_string() }, if n.speed > 0 { format!("{} Mb/s", n.speed) } else { String::new() }],
                             act: Some(("Zaawansowane".into(), Act::NetEditor)),
                         });
+                        b.push(Block::Card(vec![Row::new("plane", "Tryb samolotowy", "Wyłącza Wi‑Fi, dane komórkowe i Bluetooth; po wyłączeniu wraca to, co działało", Ctl::Toggle(d.airplane, Act::Airplane(!d.airplane)))]));
                         if n.up {
                             b.push(Block::Card(vec![
                                 Row::new("router", "Adres IPv4", "", Ctl::Text(n.ip.clone())),
@@ -731,6 +754,12 @@ impl Settings {
                                 }
                             }
                             b.push(Block::Card(rows));
+                        }
+                        b.push(Block::Caption("VPN".into()));
+                        if d.vpn.is_empty() {
+                            b.push(Block::Note("Brak zapisanych profili VPN. Dodaj je w ustawieniach zaawansowanych (NetworkManager).".into()));
+                        } else {
+                            b.push(Block::Card(d.vpn.iter().map(|v| Row::new("shield", &v.name, if v.kind == "wireguard" { "WireGuard" } else { "VPN" }, Ctl::Toggle(v.on, Act::Vpn(v.name.clone(), !v.on)))).collect()));
                         }
                         if !d.wifi_err.is_empty() {
                             b.push(Block::Note(d.wifi_err.clone()));
@@ -784,39 +813,32 @@ impl Settings {
                 ));
             }
             Desktop => {
-                let cfg = &self.cfg;
-                let have: Vec<&'static str> = WIDGETS.iter().map(|w| w.0).filter(|k| crate::data::available(k)).collect();
-                let shown = cfg.shown();
+                let shown = self.cfg.shown();
                 b.push(Block::DeskPreview);
-// one row picks the widgets (a tap adds or takes one off, three at most); the ones shown follow as
-                // rows that open their own settings. The number of places is the number picked
-                b.push(Block::Caption("Widżety".into()));
-                let mut rows = vec![Row::new("layout-grid", "Na pulpicie", "Kliknij, aby dodać lub zdjąć · najwyżej 3", Ctl::Chips(have.iter().map(|w| (widget_name(w).to_string(), shown.iter().any(|k| k == w), Act::WidgetShow(w, !shown.iter().any(|k| k == w)))).collect()))];
-                for (i, k) in shown.iter().enumerate() {
-                    if let Some(w) = WIDGETS.iter().find(|w| w.0 == k) {
-                        rows.push(Row::nav(widget_icon(w.0), w.1, &format!("Miejsce {}", i + 1), Widget(w.0)));
-                    }
-                }
-                rows.push(Row::nav("settings", "Wszystkie widżety", "Ustawienia także tych ukrytych", Widgets));
-                b.push(Block::Card(rows));
-                b.push(Block::Caption("Wygląd kart".into()));
-                b.push(Block::Card(vec![
-                    self.cfg_row("desk", "glass", "contrast", "Tło", "Jak mocno karty przyciemniają tapetę"),
-                    self.cfg_row("desk", "glow", "sparkles", "Poświata", "Kolorowy blask w tle każdej karty"),
-                ]));
+                // every widget as a tile: a tap adds or takes one off (three at most, a fourth replaces the
+                // last), its gear opens the widget's own settings; the places are set in the preview
+                let items: Vec<(&'static str, bool)> = WIDGETS.iter().map(|w| w.0).filter(|k| crate::data::available(k)).map(|k| (k, shown.iter().any(|s| s == k))).collect();
+                let hint = if shown.len() >= 3 { "3 z 3 · nowy zastąpi ostatni".to_string() } else { format!("{} z 3 · kliknij, aby dodać", shown.len()) };
+                b.push(Block::Gallery { title: "Widżety".into(), hint, items });
                 b.push(Block::Caption("Zegar".into()));
-                b.push(Block::Card(vec![
-                    self.cfg_row("desk", "clock", "clock", "Rozmiar", ""),
-                    self.cfg_row("desk", "h12", "clock", "Format godziny", ""),
-                    self.cfg_row("desk", "date", "calendar", "Data nad zegarem", ""),
-                    self.cfg_row("desk", "sun", "sun", "Linia dnia pod zegarem", "Wschód i zachód słońca"),
-                ]));
-                b.push(Block::Caption("Wygląd zegara".into()));
-                b.push(Block::Card(vec![
-                    self.cfg_row("desk", "clockc", "palette", "Kolor", ""),
-                    self.cfg_row("desk", "clockw", "typography", "Grubość", ""),
-                    self.cfg_row("desk", "clocka", "contrast", "Przezroczystość", ""),
-                ]));
+                let mut rows = vec![self.cfg_row("desk", "clock", "clock", "Rozmiar", "")];
+                // a hidden clock has no look to set
+                if self.cfg.s("desk", "clock") != "hide" {
+                    rows.push(self.cfg_row("desk", "clockc", "palette", "Kolor", ""));
+                    rows.push(self.cfg_row("desk", "clockw", "typography", "Grubość", ""));
+                    rows.push(self.cfg_row("desk", "clocka", "contrast", "Przezroczystość", ""));
+                    rows.push(self.cfg_row("desk", "h12", "clock", "Format godziny", ""));
+                }
+                rows.push(self.cfg_row("desk", "date", "calendar", "Data nad zegarem", ""));
+                rows.push(self.cfg_row("desk", "sun", "sun", "Linia dnia pod zegarem", "Wschód i zachód słońca"));
+                b.push(Block::Card(rows));
+                if !shown.is_empty() {
+                    b.push(Block::Caption("Wygląd kart".into()));
+                    b.push(Block::Card(vec![
+                        self.cfg_row("desk", "glass", "contrast", "Tło", "Jak mocno karty przyciemniają tapetę"),
+                        self.cfg_row("desk", "glow", "sparkles", "Poświata", "Kolorowy blask w tle każdej karty"),
+                    ]));
+                }
                 b.push(Block::Note("Prawy klik na karcie albo zegarze pulpitu otwiera tę stronę.".into()));
             }
             Widgets => {
@@ -994,6 +1016,18 @@ b.push(Block::Note("Filmy i muzyka w przeglądarce wstrzymują blokadę.".into()
                     rows.push(Row::new("zoom-in", "Lupa", "Super + =  /  Super + −", Ctl::Buttons(vec![("−".into(), Act::Zoom("out"), Btn::Plain), ("Wyłącz".into(), Act::Zoom("off"), Btn::Plain), ("+".into(), Act::Zoom("in"), Btn::Plain)])));
                 }
                 rows.push(Row::new("moon", "Nocne światło", "Mniej niebieskiego światła", Ctl::Toggle(d.night, Act::Night(!d.night))));
+                // the shell and Mist's own apps; other programs follow their toolkit's setting
+                let size = (d.text_scale.max(1.0) * 100.0).round() as u32;
+                rows.push(Row::new("typography", "Rozmiar tekstu", "Powłoka i aplikacje Mist; pozostałe programy mają własne ustawienia", Ctl::Seg([100u32, 110, 125].iter().map(|k| (format!("{k}%"), *k == size, Act::TextScale(*k))).collect())));
+                // reduced motion: the shell's tweens (settings.json) and, under mist-comp, the compositor's
+                rows.push(Row::new("gauge", "Animacje", "Wyłącz, aby okna, panele i pulpity pojawiały się bez ruchu", Ctl::Toggle(!d.reduced_motion, Act::Motion(!d.reduced_motion))));
+                if backend::under_mist_comp() {
+                    // comp.conf `cursor_size`; empty = the default (24 px)
+                    let size = backend::comp_get("cursor_size").parse::<u32>().unwrap_or(24);
+                    let sticky = backend::comp_get("sticky_keys") == "on";
+                    rows.push(Row::new("keyboard", "Klawisze trwałe", "Shift, Ctrl i Alt naciskane pojedynczo działają przy następnym klawiszu; dwa razy – zwalniają", Ctl::Toggle(sticky, Act::Comp("sticky_keys", if sticky { "off".into() } else { "on".into() }))));
+                    rows.push(Row::new("pointer", "Rozmiar kursora", "Od razu; część aplikacji po ponownym uruchomieniu", Ctl::Seg([24u32, 32, 48, 64].iter().map(|n| (format!("{n} px"), *n == size, Act::Comp("cursor_size", n.to_string()))).collect())));
+                }
                 b.push(Block::Card(rows));
                 b.push(Block::Caption("Słuch".into()));
                 b.push(Block::Card(vec![Row::new("bell-off", "Nie przeszkadzać", "Bez dźwięków powiadomień", Ctl::Toggle(d.dnd, Act::Dnd(!d.dnd)))]));
@@ -1058,7 +1092,7 @@ b.push(Block::Note("Filmy i muzyka w przeglądarce wstrzymują blokadę.".into()
                 b.push(Block::Hero { pic: String::new(), initials: String::new(), title, lines: vec![last, sub], act: Some(("Sprawdź".into(), Act::CheckUpdates)) });
                 b.push(Block::Caption("Mist".into()));
                 b.push(Block::Card(vec![match &d.mistver {
-                    Some(v) => mist_row(v),
+                    Some(v) => mist_row(v, &d.mistup),
                     None => Row::new("brand-github", "Mist", "Sprawdzam najnowsze wydanie…", Ctl::Text(env!("CARGO_PKG_VERSION").into())),
                 }]));
                 b.push(Block::Caption("System".into()));
@@ -1086,10 +1120,34 @@ b.push(Block::Note("Filmy i muzyka w przeglądarce wstrzymują blokadę.".into()
 }
 
 // Mist against its latest GitHub release: one row for Home (only when outdated), Updates and About
-fn mist_row(v: &backend::MistVer) -> Row {
+fn mist_row(v: &backend::MistVer, up: &backend::MistUp) -> Row {
+    use backend::MistUp;
+    if let MistUp::Busy(step) = up {
+        let sub = match step.as_str() {
+            "verify" => "Sprawdzam sumę SHA-256…",
+            "install" => "Instaluję…",
+            "terminal" => "Trwa w oknie terminala",
+            _ => "Pobieram…",
+        };
+        return Row::new("download", &format!("Aktualizuję Mist do {}", v.latest), sub, Ctl::Text(String::new()));
+    }
+    if *up == MistUp::Done {
+        let sub = if backend::under_mist_comp() { "Uruchom ponownie powłokę. Kompozytor zmieni się po ponownym zalogowaniu" } else { "Uruchom ponownie powłokę, żeby jej użyć" };
+        return Row::new("circle-check", &format!("Zainstalowano Mist {}", v.latest), sub, Ctl::Button("Uruchom ponownie".into(), Act::MistRestart, Btn::Primary));
+    }
     if v.outdated() {
         let url = if v.url.is_empty() { format!("https://github.com/{}/releases/latest", backend::MIST_REPO) } else { v.url.clone() };
-        Row::new("download", &format!("Dostępny Mist {}", v.latest), &format!("Masz wersję {} · zobacz, co nowego, i zaktualizuj", v.cur), Ctl::Button("Zobacz wydanie".into(), Act::Url(url), Btn::Primary))
+        let title = format!("Dostępny Mist {}", v.latest);
+        if !v.can_update() {
+            let sub = if v.how == "git-dirty" { "Repozytorium ma lokalne zmiany lub inną gałąź: zaktualizuj je przez git".to_string() } else { format!("Masz wersję {} · zobacz, co nowego, i zaktualizuj", v.cur) };
+            return Row::new("download", &title, &sub, Ctl::Button("Zobacz wydanie".into(), Act::Url(url), Btn::Primary));
+        }
+        let sub = match up {
+            MistUp::Fail(e) => format!("Nie udało się zaktualizować · {e}"),
+            _ if v.how == "release" => format!("Masz wersję {}", v.cur),
+            _ => format!("Masz wersję {} · zbuduje się w terminalu", v.cur),
+        };
+        Row::new("download", &title, &sub, Ctl::Buttons(vec![("Co nowego".into(), Act::Url(url), Btn::Plain), ("Aktualizuj".into(), Act::MistUpdate, Btn::Primary)]))
     } else if v.latest.is_empty() {
         Row::new("brand-github", &format!("Mist {}", v.cur), if v.err.is_empty() { "Nie sprawdzono najnowszego wydania" } else { &v.err }, Ctl::Text(String::new()))
     } else {

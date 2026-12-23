@@ -30,8 +30,11 @@ for t in ${ONLY:-t-*.sh}; do
   [ $rc -eq 124 ] && echo "TIMEOUT: killed after 120 s" >> ${t%.sh}.out
   # kitty without a session bus (the runner): its D-Bus / systemd complaints are not test failures
   bad=$(grep -viE 'dbus|systemd user bus' ${t%.sh}.out | grep -ciE 'panic|fail|error|timeout')
-  [ "$bad" -gt 0 ] && failed=$((failed + 1))
-  echo "$t bad=$bad | $(grep -v '^\s*$' ${t%.sh}.out | tail -1 | cut -c1-110)"
+  # the exit code counts too: a test that gives up ("no xwayland") need not say "fail"
+  { [ "$bad" -gt 0 ] || [ $rc -ne 0 ]; } && failed=$((failed + 1))
+  echo "$t rc=$rc bad=$bad | $(grep -v '^\s*$' ${t%.sh}.out | tail -1 | cut -c1-110)"
+  # in the log itself: which lines made it fail (CI keeps the .out files only as a download)
+  if [ "$bad" -gt 0 ] || [ $rc -ne 0 ]; then grep -viE 'dbus|systemd user bus' ${t%.sh}.out | grep -iE 'panic|fail|error|timeout' | head -8 | sed 's/^/    /'; fi
 done
 [ -n "${CI:-}" ] && rm -rf "$XDG_RUNTIME_DIR"
 echo "failed: $failed"

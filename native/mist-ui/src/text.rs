@@ -77,6 +77,30 @@ impl Style {
     }
 }
 
+// Accessibility text size (settings.json "text_scale"): every UI and emoji glyph is shaped and rasterised this
+// much larger; icons keep their size. 1.0 unless the program that includes this file sets it (mist-ui does).
+static SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+pub fn set_scale(k: f32) {
+    let k = if k.is_finite() { k.clamp(0.8, 1.3) } else { 1.0 };
+    SCALE.store(k.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+pub fn scale() -> f32 {
+    f32::from_bits(SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+// how much of the text scale a style of this size gets: all of it up to 17 px, none from 28 px. Big numbers
+// and titles are readable already, and growing them is what pushes rows into each other
+fn factor(size: f32, scale: f32) -> f32 {
+    1.0 + (scale - 1.0) * ((28.0 - size) / 11.0).clamp(0.0, 1.0)
+}
+// the pixel size a style is drawn at
+fn px_size(face: Face, size: f32) -> f32 {
+    if face == Face::Icons {
+        size
+    } else {
+        size * factor(size, scale())
+    }
+}
+
 pub struct Glyph {
     pub left: i32,
     pub top: i32,
@@ -197,7 +221,8 @@ impl Text {
     }
 
     pub fn shape(&mut self, s: &str, st: &Style) -> std::rc::Rc<Shaped> {
-        let key = (s.to_string(), st.face, st.size.to_bits(), st.weight.to_bits() ^ st.spacing.to_bits().rotate_left(7), st.tnum as u8 | (st.verbatim as u8) << 1);
+        let px = px_size(st.face, st.size);
+        let key = (s.to_string(), st.face, px.to_bits(), st.weight.to_bits() ^ st.spacing.to_bits().rotate_left(7), st.tnum as u8 | (st.verbatim as u8) << 1);
         // a new UI language: every cached string is in the old one
         if self.lang_gen != crate::i18n::generation() {
             self.shaped.clear();
@@ -234,7 +259,7 @@ impl Text {
         let tn = [("tnum", 1u16)];
         for (f, rs) in &runs {
             let font = self.font(*f);
-            let mut b = self.shape.builder(font).size(st.size);
+            let mut b = self.shape.builder(font).size(px);
             if *f == Face::Ui {
                 b = b.variations(vars.iter().copied());
             }
@@ -253,7 +278,7 @@ impl Text {
         }
         let font = self.font(if st.face == Face::Icons { Face::Icons } else { Face::Ui });
         let coords: Vec<i16> = if st.face == Face::Ui { font.variations().normalized_coords(vars.iter().copied()).collect() } else { Vec::new() };
-        let m = font.metrics(&coords).scale(st.size);
+        let m = font.metrics(&coords).scale(px);
         let r = std::rc::Rc::new(Shaped { glyphs, faces, width: x, ascent: m.ascent, descent: m.descent });
         self.shaped.insert(key, r.clone());
         r
@@ -263,16 +288,31 @@ impl Text {
         self.shape(s, st).width
     }
 
+    // a style for text that has `max` px: enlarged text that does not fit gives back some of the enlargement
+    // (never below the designed size) before the caller has to cut it. No change at 100%
+    pub fn fit(&mut self, s: &str, st: &Style, max: f32) -> Style {
+        let f = factor(st.size, scale());
+        if f <= 1.0 {
+            return *st;
+        }
+        let w = self.width(s, st);
+        if w <= max {
+            return *st;
+        }
+        Style { size: st.size * (max / w).max(1.0 / f), ..*st }
+    }
+
     // the coverage bitmap of one glyph at a quarter-pixel horizontal offset
     pub fn glyph_in(&mut self, face: Face, st: &Style, id: u16, sub: u8) -> &Glyph {
-        let key = (face, id, st.size.to_bits(), st.weight.to_bits(), sub);
+        let px = px_size(face, st.size);
+        let key = (face, id, px.to_bits(), st.weight.to_bits(), sub);
         if !self.cache.contains_key(&key) {
             if self.cache.len() > 4000 {
                 self.cache.clear();
             }
             let font = self.font(face);
             let vars = Self::vars(st);
-            let mut b = self.scale.builder(font).size(st.size).hint(false);
+            let mut b = self.scale.builder(font).size(px).hint(false);
             if face == Face::Ui {
                 b = b.variations(vars.iter().copied());
             }
@@ -283,7 +323,7 @@ impl Text {
                 match img {
                     Some(i) if i.content == swash::scale::image::Content::Color => {
                         let (w, h) = (i.placement.width, i.placement.height);
-                        let want = st.size * 1.17;
+                        let want = px * 1.17;
                         let k = if h as f32 > want * 1.2 { want / h as f32 } else { 1.0 };
                         let mut data = i.data.clone();
                         for p in data.chunks_exact_mut(4) {
@@ -316,5 +356,23 @@ impl Text {
             self.cache.insert(key, g);
         }
         &self.cache[&key]
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::factor;
+
+    #[test]
+    fn small_text_takes_the_whole_scale_big_text_none() {
+        assert_eq!(factor(11.0, 1.25), 1.25);
+        assert_eq!(factor(17.0, 1.25), 1.25);
+        assert_eq!(factor(28.0, 1.25), 1.0);
+        assert_eq!(factor(96.0, 1.25), 1.0);
+        assert_eq!(factor(12.0, 1.0), 1.0);
+        // a bigger style never comes out smaller than a smaller one
+        for s in 8..60 {
+            assert!((s + 1) as f32 * factor((s + 1) as f32, 1.3) > s as f32 * factor(s as f32, 1.3), "{s}");
+        }
     }
 }

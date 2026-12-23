@@ -208,7 +208,7 @@ fn capture<'a>(parts: &[&str], s: &'a str) -> Option<Vec<&'a str>> {
         caps.push(&rest[..at]);
         rest = &rest[at + p.len()..];
     }
-    if !parts.iter().any(|p| p.contains(" · ")) && caps.iter().any(|c| c.contains(" · ")) {
+    if !parts.iter().any(|p| p.contains(" · ")) && caps.iter().any(|c| c.contains(" · ") || c.starts_with("· ")) {
         return None;
     }
     Some(caps)
@@ -455,6 +455,8 @@ mod tests {
         // composite strings: templates, segments split at " · ", headings in capitals
         assert_eq!(with("en", "3 wydarzenia przed tobą"), "3 events ahead");
         assert_eq!(with("en", "wolny dzień · następne jutro"), "free day · next tomorrow");
+        assert_eq!(with("en", "jutro · święto"), "tomorrow · holiday");
+        assert_eq!(with("en", "pojutrze · święto"), "in 2 days · holiday");
         assert_eq!(with("de", "NAJBLIŻSZE"), "DEMNÄCHST");
         assert_eq!(with("en", "Bez większych opadów · porywy do 40 km/h"), "No significant rain · gusts up to 40 km/h");
         assert_eq!(with("en", "3 d 4 godz."), "3 d 4 h");
@@ -482,6 +484,25 @@ mod tests {
     }
     // every literal passed to tr("…") in mist-ui and mist-comp has a row (a typo or a new string without one
     // stays Polish in every other language)
+    // the training plan comes from mistd in Polish
+    #[test]
+    fn training_plan_is_translated() {
+        let t = load("en");
+        for (pl, en) in [
+            ("Interwały VO2max", "VO2max intervals"),
+            ("Bieg regeneracyjny", "Recovery run"),
+            ("30–40 min spokojnie, tętno 100–119 bpm", "30–40 min easy, heart rate 100–119 bpm"),
+            ("Rozgrzewka 15 min, 5×3 min (185–195 bpm), przerwy 2 min, 10 min schłodzenia", "15 min warm-up, 5×3 min (185–195 bpm), 2 min rests, 10 min cool-down"),
+            ("Dzień startu – zawody!", "Race day – the race!"),
+            ("prognoza 5 km", "5 km prediction"),
+            ("Wschód", "Sunrise"),
+            ("Wschód księżyca", "Moonrise"),
+            ("Zachód", "Sunset"),
+            ("Zachód księżyca", "Moonset"),
+        ] {
+            assert_eq!(one(t, pl).as_deref(), Some(en), "{pl}");
+        }
+    }
     #[test]
     fn every_tr_literal_has_a_row() {
         let t = load("en");

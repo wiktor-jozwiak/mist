@@ -21,7 +21,11 @@ use std::time::Instant;
 
 const W: f32 = 1000.0;
 const H: f32 = 720.0;
-const LW: f32 = 588.0;
+// left column, the gap, right column: the top row (search, power) follows the same two columns
+const LW: f32 = 600.0;
+const GAP: f32 = 24.0;
+// a favourite's cell
+const CELL: f32 = LW / 6.0;
 const FH: f32 = 52.0;
 // the search pill and the power buttons in one row, then the two columns; favourites: 6 x 3
 const FY: f32 = 30.0;
@@ -587,7 +591,7 @@ impl Start {
                     out.push(i);
                 }
             }
-            out.truncate(12);
+            out.truncate(FAVS);
             return out;
         }
         let mut used: Vec<(&String, &Value)> = self.usage.as_object().map(|o| o.iter().collect()).unwrap_or_default();
@@ -941,6 +945,8 @@ impl Start {
         let t = &mut *cx.t;
         let icon = match mode { "Terminal" => "terminal", "Kalkulator" => "calc", "Sieć" => "world", _ => "search" };
         c.icon(t, 22.0 + 9.0, FH / 2.0, icon, 18.0, if mode.is_empty() { T2 } else { accent() });
+        let ph = "Szukaj aplikacji, plików i poleceń…";
+        let phw = t.width(ph, &st(16.5, 400.0)) + 4.0;
         let mut hint_w = 0.0;
         if !mode.is_empty() {
             let hs = st(11.5, 600.0);
@@ -955,7 +961,11 @@ impl Start {
             let mut x = fw_all - 14.0;
             for (k, label) in [("?", "Sieć"), (">", "Terminal"), ("=", "Kalkulator")] {
                 let lw = t.width(label, &ls);
-                let cw = 18.0 + 6.0 + lw + 10.0;
+                let cw = 18.0 + 6.0 + lw + 8.0;
+                // a long placeholder (fr): the last hint gives way
+                if x - cw < 50.0 + phw + 8.0 {
+                    break;
+                }
                 x -= cw;
                 rect(c, x, (FH - 26.0) / 2.0, cw, 26.0, 13.0, FILL);
                 rect(c, x + 4.0, (FH - 18.0) / 2.0, 18.0, 18.0, 9.0, FILL2);
@@ -966,9 +976,9 @@ impl Start {
             }
             hint_w = fw_all - 14.0 - x;
         }
-        let fw = fw_all - 50.0 - hint_w - 22.0;
+        let fw = fw_all - 50.0 - hint_w - 14.0;
         // caret, Shift / Ctrl+A selection, scroll that keeps the caret in view
-        self.field.paint(c, t, 50.0, 0.0, fw, FH, &st(16.5, 400.0), M_FG, "Szukaj aplikacji, plików i poleceń…", true, false);
+        self.field.paint(c, t, 50.0, 0.0, fw, FH, &st(16.5, 400.0), M_FG, ph, true, false);
         self.push_hit((0.0, 0.0, fw_all, FH), Hit::Field);
     }
     fn paint_left(&mut self, c: &mut Canvas, cx: &mut Ctx) {
@@ -1025,7 +1035,7 @@ impl Start {
             }
             let t = &mut *cx.t;
             if let Some(hd) = head {
-                caps(&mut page, t, 6.0, y - 22.0, hd, M_FAINT);
+                caps(&mut page, t, 6.0, y - 22.0, hd, M_MUTED);
             }
             let cur = i == self.sel;
             let warn = matches!(r.kind, Kind::Cmd(_, true)) && self.armed == r.title;
@@ -1094,41 +1104,41 @@ impl Start {
             }
         }
         if !all {
-            // the favourites grid: 6 x 3 cells of 99 x 100
+            // the favourites grid: 6 x 3 cells of 100 x 100
             let apps = self.tab_apps(cx.apps);
             let gy = top + 32.0 + 14.0;
             for (i, &ai) in apps.iter().enumerate() {
-                let (x, y) = (-4.0 + (i % 6) as f32 * 99.0, gy + (i / 6) as f32 * 104.0);
+                let (x, y) = ((i % 6) as f32 * CELL, gy + (i / 6) as f32 * 104.0);
                 let h = Hit::Cell(i);
                 let dragging = self.drag.as_ref().filter(|d| d.live).map(|d| d.from);
                 let (hov, foc) = (self.hov(&h) && dragging.is_none(), i as i32 == self.gsel);
                 if dragging.is_some() && self.drop_at == Some(i) && dragging != Some(i) {
-                    Self::lens(c, x, y, 99.0, 100.0, 20.0, 0.06);
-                    border(c, x, y, 99.0, 100.0, 20.0, 1.5, accent().mul_a(0.8));
+                    Self::lens(c, x, y, CELL, 100.0, 20.0, 0.06);
+                    border(c, x, y, CELL, 100.0, 20.0, 1.5, accent().mul_a(0.8));
                 }
                 if dragging == Some(i) {
                     // the dragged one's slot: an outline, its icon follows the pointer
                     border(c, x + 4.0, y + 4.0, 91.0, 92.0, 18.0, 1.0, Rgba(1.0, 1.0, 1.0, 0.14));
-                    self.push_hit((x, y, 99.0, 100.0), h);
+                    self.push_hit((x, y, CELL, 100.0), h);
                     continue;
                 }
                 if hov || foc {
-                    Self::lens(c, x, y, 99.0, 100.0, 20.0, 0.075);
+                    Self::lens(c, x, y, CELL, 100.0, 20.0, 0.075);
                 }
                 if foc {
-                    border(c, x, y, 99.0, 100.0, 20.0, 1.5, accent().mul_a(0.8));
+                    border(c, x, y, CELL, 100.0, 20.0, 1.5, accent().mul_a(0.8));
                 }
                 let e = &cx.apps.entries[ai];
                 let (icon, name) = (e.icon.clone(), e.name.clone());
                 let s = 54.0;
-                Self::app_icon(c, cx, &icon, x + (99.0 - s) / 2.0, y + 10.0, s);
+                Self::app_icon(c, cx, &icon, x + (CELL - s) / 2.0, y + 10.0, s);
                 let t = &mut *cx.t;
                 let ns = st(11.5, 500.0);
                 for (k, l) in crate::gfx::wrap(t, &name, &ns, 87.0, 2).iter().enumerate() {
                     let w = t.width(l, &ns);
-                    text(c, t, x + (99.0 - w) / 2.0, y + 70.0 + k as f32 * 14.0, l, &ns, if hov { M_FG } else { M_FG2 }, false, None);
+                    text(c, t, x + (CELL - w) / 2.0, y + 70.0 + k as f32 * 14.0, l, &ns, if hov { M_FG } else { M_FG2 }, false, None);
                 }
-                self.push_hit((x, y, 99.0, 100.0), h);
+                self.push_hit((x, y, CELL, 100.0), h);
             }
             if apps.is_empty() {
                 let t = &mut *cx.t;
@@ -1148,11 +1158,11 @@ impl Start {
             if !sug.is_empty() {
                 let rows = apps.len().div_ceil(6).max(1) as f32;
                 let mut y = gy + rows * 104.0 - 4.0 + 22.0;
-                caps(c, cx.t, 4.0, y, "Ostatnie pliki", M_FAINT);
-                y += 16.0 + 10.0;
+                caps(c, cx.t, 4.0, y, "Ostatnie pliki", M_MUTED);
+                y += 16.0 + 8.0;
                 let avail = bottom - y - 1.0;
                 let fit = ((avail / 48.0).floor().max(0.0) as usize).min(sug.len());
-                let rh = if fit > 0 { (avail / fit as f32).min(60.0) } else { 0.0 };
+                let rh = if fit > 0 { (avail / fit as f32).min(66.0) } else { 0.0 };
                 let cw = LW;
                 if fit > 0 {
                     Self::lens(c, 0.0, y, LW, fit as f32 * rh, 18.0, 0.045);
@@ -1180,7 +1190,7 @@ impl Start {
                         None => Self::chip(c, t, ix, iy, 34.0, fi, kind_col(fi)),
                     }
                     let a = ago(*ts);
-                    let aw = t.width(&a, &st(10.5, 400.0));
+                    let aw = t.width(&a, &st(11.0, 450.0));
                     let tw = cw - 62.0 - aw.max(30.0) - 30.0;
                     let mid = ry + rh / 2.0;
                     text_cy(c, t, x + 62.0, mid - 8.0, base(p), &st(13.0, 600.0), M_FG, Some(tw));
@@ -1196,7 +1206,7 @@ impl Start {
                         self.push_hit((x, ry, cw, rh), h);
                         self.push_hit((bx, by, 30.0, 30.0), rv);
                     } else {
-                        text_cy(c, t, x + cw - 16.0 - aw, mid, &a, &st(10.5, 400.0), M_FAINT, None);
+                        text_cy(c, t, x + cw - 16.0 - aw, mid, &a, &st(11.0, 450.0), M_MUTED, None);
                         self.push_hit((x, ry, cw, rh), h);
                     }
                 }
@@ -1265,10 +1275,10 @@ impl Start {
             let t = crate::data::local(start);
             let k = format!("{}-{:02}-{:02}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
             let d = wx["days"].as_array()?.iter().find(|d| d["date"].as_str() == Some(&k))?;
-            return Some((crate::data::wx_icon(d["code"].as_i64().unwrap_or(0), 1).into(), d["max"].as_f64().unwrap_or(0.0).round() as i64, d["pop"].as_i64().unwrap_or(0) >= 50));
+            return Some((crate::data::wx_icon(crate::data::wx_code(d), 1).into(), d["max"].as_f64().unwrap_or(0.0).round() as i64, d["pop"].as_i64().unwrap_or(0) >= 50));
         }
         let h = wx["hourly"].as_array()?.iter().find(|h| h["t"].as_i64().unwrap_or(0) <= start && h["t"].as_i64().unwrap_or(0) + 3600 > start)?;
-        Some((crate::data::wx_icon(h["code"].as_i64().unwrap_or(0), h["day"].as_i64().unwrap_or(1)).into(), h["temp"].as_f64().unwrap_or(0.0).round() as i64, h["pop"].as_i64().unwrap_or(0) >= 50))
+        Some((crate::data::wx_icon(crate::data::wx_code(h), h["day"].as_i64().unwrap_or(1)).into(), h["temp"].as_f64().unwrap_or(0.0).round() as i64, h["pop"].as_i64().unwrap_or(0) >= 50))
     }
     fn wx_chip(c: &mut Canvas, t: &mut Text, right: f32, cy: f32, w: &(String, i64, bool)) -> f32 {
         let s = format!("{}°", w.1);
@@ -1330,11 +1340,12 @@ impl Start {
         // header
         let head_h = Hit::CalHead;
         let label = match self.pick { 0 => "Dziś".to_string(), 1 => "Jutro".into(), _ => DAYS_LONG[picked.wd as usize].into() };
-        caps(&mut l, t, ox, oy + 6.0, &label, if self.hov(&head_h) { M_FG } else { M_FAINT });
+        caps(&mut l, t, ox, oy + 6.0, &label, if self.hov(&head_h) { M_FG } else { M_MUTED });
         let count = if !day_events.is_empty() {
             format!("{}{}", plural(day_events.len(), "wydarzenie", "wydarzenia", "wydarzeń"), if self.pick == 0 { " przed tobą" } else { "" })
         } else {
-            format!("{}{}", if self.pick == 0 { "wolny dzień" } else { "brak wydarzeń" }, soon.first().map(|e| format!(" · następne {}", crate::data::rel(e["start"].as_i64().unwrap_or(0)))).unwrap_or_default())
+// what comes next is the list right below
+            if self.pick == 0 { "wolny dzień" } else { "brak wydarzeń" }.to_string()
         };
         let cs = st(11.0, 550.0);
         let cw = t.width(&count, &cs).min(iw - 26.0 - 8.0 - 60.0);
@@ -1357,20 +1368,22 @@ impl Start {
                 rect(&mut l, ox + x + 2.0, oy + y + 2.0, dw - 4.0, 50.0, 14.0, if on { FILL2 } else { FILL });
             }
             if i == 0 {
-                circle(&mut l, ox + x + dw / 2.0, oy + y + 27.5, 12.5, accent());
+                circle(&mut l, ox + x + dw / 2.0, oy + y + 29.0, 12.0, accent());
             }
-            let ds = st(9.0, 700.0).spaced(0.5);
-            let dn = DAYS[d.wd as usize].to_uppercase();
+            // verbatim: a translated "DOM" or "SO" is a Polish word too and would be translated again
+            let ds = st(9.0, 700.0).spaced(0.5).verbatim();
+            // translated before the capitals ("PT" alone would find the two-letter "Pt")
+            let dn = crate::i18n::tr(DAYS[d.wd as usize]).to_uppercase();
             let ww = t.width(&dn, &ds);
-            text(&mut l, t, ox + x + (dw - ww) / 2.0, oy + y + 6.0, &dn, &ds, if on { M_FG2 } else { M_FAINT }, false, None);
+            text(&mut l, t, ox + x + (dw - ww) / 2.0, oy + y + 3.0, &dn, &ds, if on { M_FG2 } else { M_MUTED }, false, None);
             let ns = st(14.0, if i == 0 || on { 650.0 } else { 500.0 });
             let n = d.d.to_string();
             let nw = t.width(&n, &ns);
-            text_cy(&mut l, t, ox + x + (dw - nw) / 2.0, oy + y + 27.5, &n, &ns, if i == 0 { WHITE } else if d.wd == 0 { M_BAD } else if on { M_FG } else { M_FG2 }, None);
+            text_cy(&mut l, t, ox + x + (dw - nw) / 2.0, oy + y + 29.0, &n, &ns, if i == 0 { WHITE } else if d.wd == 0 { M_BAD } else if on { M_FG } else { M_FG2 }, None);
             let k = evs.len().min(3);
             let dx = ox + x + dw / 2.0 - (k as f32 * 4.0 + (k.max(1) - 1) as f32 * 3.0) / 2.0;
             for (j, e) in evs.iter().take(3).enumerate() {
-                circle(&mut l, dx + j as f32 * 7.0 + 2.0, oy + y + 46.0, 2.0, feed_color(e));
+                circle(&mut l, dx + j as f32 * 7.0 + 2.0, oy + y + 47.0, 2.0, feed_color(e));
             }
             self.push_hit((x, y, dw, 54.0), h);
         }
@@ -1380,7 +1393,7 @@ impl Start {
         if let Some(wd) = cx.wx["days"].as_array().and_then(|a| a.iter().find(|d| d["date"].as_str() == Some(&key))) {
             let cyw = oy + y + 13.0;
             rect(&mut l, ox, oy + y, iw, 26.0, 13.0, Rgba(1.0, 1.0, 1.0, 0.04));
-            l.icon(t, ox + 16.0, cyw, crate::data::wx_icon(wd["code"].as_i64().unwrap_or(0), 1), 14.0, M_FG2);
+            l.icon(t, ox + 16.0, cyw, crate::data::wx_icon(crate::data::wx_code(wd), 1), 14.0, M_FG2);
             let hi = format!("{}°", wd["max"].as_f64().unwrap_or(0.0).round() as i64);
             let lo = format!(" / {}°", wd["min"].as_f64().unwrap_or(0.0).round() as i64);
             let mut x = ox + 30.0;
@@ -1488,7 +1501,7 @@ impl Start {
                 }
                 y = my + 88.0;
             } else {
-                text(&mut l, t, ox + 8.0, oy + y + 2.0, "NAJBLIŻSZE", &st(11.0, 600.0).spaced(1.2), M_FAINT, false, Some(iw - 16.0));
+                text(&mut l, t, ox, oy + y + 2.0, "NAJBLIŻSZE", &st(11.0, 650.0).spaced(1.3), M_MUTED, false, Some(iw - 16.0));
                 y += 20.0 + 4.0;
             }
             let fit = ((avail - 30.0 - y) / 44.0).floor().max(1.0) as usize;
@@ -1501,7 +1514,7 @@ impl Start {
                     rect(&mut l, ox, oy + y, iw, 40.0, 12.0, Rgba(1.0, 1.0, 1.0, 0.05));
                 }
                 rect(&mut l, ox + 8.0, oy + y + 8.0, 3.0, 24.0, 1.5, feed_color(e));
-                text(&mut l, t, ox + 20.0, oy + y + 6.0, &DAYS[d.tm_wday as usize].to_uppercase(), &st(9.5, 700.0), M_MUTED, false, None);
+                text(&mut l, t, ox + 20.0, oy + y + 6.0, &crate::i18n::tr(DAYS[d.tm_wday as usize]).to_uppercase(), &st(9.5, 700.0).verbatim(), M_MUTED, false, None);
                 text(&mut l, t, ox + 20.0, oy + y + 19.0, &format!("{}.{:02}", d.tm_mday, d.tm_mon + 1), &st(11.5, 600.0).tnum(), M_FG, false, None);
                 let wxw = Self::wx_at(cx.wx, e).map(|w| Self::wx_chip(&mut l, t, ox + iw - 8.0, oy + y + 20.0, &w) + 8.0).unwrap_or(0.0);
                 let tw = iw - 74.0 - wxw;
@@ -2067,14 +2080,16 @@ impl Pane for Start {
         let arms = ["", "", "Wyloguj", "Uruchom ponownie", "Wyłącz"];
         // one quiet glass group (the session's actions are not the menu's main thing), a hairline between
         // lock / sleep and the ones that end the session
-        let (bs, pad, gap) = (40.0, 6.0, 2.0);
-        let pw = pad * 2.0 + 5.0 * bs + 4.0 * gap + 9.0;
+        // as wide as the column under it, the buttons spread evenly
+        let (bs, pad) = (40.0, 12.0);
+        let pw = W - 64.0 - LW - GAP;
+        let gap = (pw - pad * 2.0 - 5.0 * bs - 9.0) / 4.0;
         let gx = W - 32.0 - pw;
         Self::lens(&mut l, gx, FY, pw, FH, FH / 2.0, 0.07);
         let mut px = gx + pad;
         for (i, icon) in powers.iter().enumerate() {
             if i == 2 {
-                rect(&mut l, px + 3.5, cy - 10.0, 1.0, 20.0, 0.0, Rgba(1.0, 1.0, 1.0, 0.1));
+                rect(&mut l, px + 4.0 - gap / 2.0, cy - 10.0, 1.0, 20.0, 0.0, Rgba(1.0, 1.0, 1.0, 0.1));
                 px += 9.0;
             }
             let h = Hit::Power(i);
@@ -2090,7 +2105,7 @@ impl Pane for Start {
             self.push_hit((px, cy - bs / 2.0, bs, bs), h);
             px += bs + gap;
         }
-        let fw = W - 64.0 - pw - 12.0;
+        let fw = LW;
         self.origin = (sx + 32.0, sy + FY);
         let mut field = Canvas::new(fw as u32, FH as u32);
         self.paint_field(&mut field, cx, fw);
@@ -2120,7 +2135,7 @@ impl Pane for Start {
         self.paint_left(&mut left, cx);
         l.pm.draw_pixmap(32, TOP as i32, left.pm.as_ref(), &pp, id, None);
         // right (the now playing card's glow may hang below the column)
-        let rx = 32.0 + LW + 40.0;
+        let rx = 32.0 + LW + GAP;
         let (ry, rw, rh) = (TOP, W - rx - 32.0, H - TOP - 30.0);
         self.origin = (sx + rx, sy + ry);
         let mut right = Canvas::new(rw as u32, rh as u32 + 24);
@@ -2502,5 +2517,20 @@ mod quick_tests {
         let u = gcal_new("Dentysta Ząb", day(2026, 10, 8), Some((15, 0)), 60);
         assert!(u.ends_with("text=Dentysta%20Z%C4%85b&dates=20261108T150000/20261108T160000"), "{u}");
         assert!(gcal_new("X", day(2026, 11, 31), None, 60).ends_with("dates=20261231/20270101"));
+    }
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+    // as many favourites show as can be pinned
+    #[test]
+    fn all_pins_show() {
+        let apps = crate::apps::Apps::load();
+        let ids: Vec<String> = apps.entries.iter().take(FAVS + 2).map(|e| e.id.clone()).collect();
+        let mut s = Start::new(Phone::start_idle());
+        s.pins = Some(ids);
+        let all = s.pins.as_ref().unwrap().iter().filter_map(|id| s.entry_of(id, &apps)).collect::<std::collections::HashSet<_>>().len();
+        assert_eq!(s.tab_apps(&apps).len(), all.min(FAVS));
     }
 }

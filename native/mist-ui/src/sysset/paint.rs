@@ -28,6 +28,7 @@ fn glyph(name: &str) -> Option<char> {
     }
     let c = match name {
         "accessible" => 0xeba9,
+        "plane" => 0xeb6f,
         "app-window" => 0xefe6,
         "arrows-maximize" => 0xea28,
         "bell-off" => 0xece9,
@@ -39,6 +40,7 @@ fn glyph(name: &str) -> Option<char> {
         "brand-github" => 0xec1c,
         "brush" => 0xebb8,
         "circle-check" => 0xea67,
+        "chevron-left" => 0xea60,
         "chevron-right" => 0xea61,
         "contrast" => 0xec4e,
         "database" => 0xea88,
@@ -494,7 +496,7 @@ impl Settings {
             }
             Block::DeskPreview => {
                 // the desktop in small: the wallpaper, the date + clock as set, the cards in their places
-                let (pw, ph) = (cw, (cw * 0.46).round().min(340.0));
+                let (pw, ph) = (cw, (cw * 0.39).round().min(330.0));
                 if vis(y, ph, wh) {
                     let (pic, _) = self.wall_now();
                     match self.thumb(&pic, 960) {
@@ -517,7 +519,7 @@ impl Settings {
                         let ds = st((22.0 * k).max(9.0), 600.0);
                         const DAYS: [&str; 7] = ["Niedziela", "Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota"];
                         let tm = crate::data::local(crate::data::now());
-                        let s = format!("{}, {} {}", DAYS[tm.tm_wday as usize], tm.tm_mday, crate::data::MONTHS_GEN[tm.tm_mon as usize]);
+                        let s = if self.cfg.s("desk", "date") == "short" { format!("{}, {}.{:02}", crate::data::DAYS_SHORT[tm.tm_wday as usize], tm.tm_mday, tm.tm_mon + 1) } else { format!("{}, {} {}", DAYS[tm.tm_wday as usize], tm.tm_mday, crate::data::MONTHS_GEN[tm.tm_mon as usize]) };
                         let w = self.text.width(&s, &ds);
                         c.text(&mut self.text, mid - w / 2.0, ty, &s, &ds, WHITE.alpha(0.8));
                         ty += (22.0 * k).max(9.0) * 1.3;
@@ -533,13 +535,10 @@ impl Settings {
                             "bold" => 800.0,
                             _ => 620.0,
                         };
-                        let col = match self.cfg.s("desk", "clockc").as_str() {
-                            "accent" => crate::theme::accent(),
-                            "warm" => Rgba::rgb8(0xf6, 0xd9, 0xb0, 1.0),
-                            _ => WHITE.alpha(0.9),
-                        };
+                        let col = crate::desktop::clock_colour(&self.cfg.s("desk", "clockc"));
+                        let col = col.alpha(col.3 * match self.cfg.s("desk", "clocka").as_str() { "soft" => 0.62, "ghost" => 0.34, _ => 1.0 });
                         let cs = st(csz, wght).spaced(-4.0 * k).tnum();
-                        let s = crate::data::hm(crate::data::now());
+                        let s = crate::desktop::clock_str(crate::data::now(), self.cfg.s("desk", "h12") == "12");
                         let w = self.text.width(&s, &cs);
                         c.text(&mut self.text, mid - w / 2.0, ty + csz * 0.38, &s, &cs, col);
                         ty += csz * 0.9;
@@ -548,7 +547,7 @@ impl Settings {
                         c.rrect(mid - 40.0, ty + 4.0, 80.0, 1.0, 0.0, WHITE.alpha(0.3));
                         c.rrect(mid - 12.5, ty + 2.0, 5.0, 5.0, 2.5, WHITE);
                     }
-                    // the cards: a click opens that widget's page
+                    // the cards: a click opens that widget's page, the arrows move it, the cross takes it off
                     let shown = self.cfg.shown();
                     let ch = (312.0 * k).round();
                     let unit = 308.0 * k;
@@ -562,16 +561,26 @@ impl Settings {
                         let w = self.text.width("Bez kart", &ns);
                         c.text(&mut self.text, mid - w / 2.0, y + ph - 40.0, "Bez kart", &ns, WHITE.alpha(0.6));
                     }
-                    for s in &shown {
+                    let tint = crate::desktop::glass_tint(&self.cfg) + 0.1;
+                    let glow = match self.cfg.s("desk", "glow").as_str() { "off" => 0.0, "soft" => 0.12, "strong" => 0.42, _ => 0.24 };
+                    let last = shown.len().saturating_sub(1);
+                    for (i, s) in shown.iter().enumerate() {
                         let Some(key) = crate::desktop::WIDGETS.iter().find(|w| w.0 == s).map(|w| w.0) else { continue };
                         let w = wfor(s);
                         let hot = self.hit(sx, sy, w, ch, Hit::A(Act::Nav(Page::Widget(key))));
-                        c.rrect(sx, sy, w, ch, 12.0, Rgba(0.04, 0.06, 0.1, if hot { 0.55 } else { 0.42 }));
-                        stroke_rrect(c, sx, sy, w, ch, 12.0, if hot { crate::theme::accent() } else { WHITE.alpha(0.22) });
+                        let wc = crate::desktop::widget_color(key);
+                        c.rrect(sx, sy, w, ch, 12.0, Rgba(0.04, 0.06, 0.1, if hot { tint + 0.12 } else { tint }));
+                        if glow > 0.0 {
+                            if let Some(p) = crate::gfx::rrect_path(sx, sy, w, ch, 12.0) {
+                                crate::desktop::fill_lin(c, &p, (sx, sy), (sx, sy + ch), &[(0.0, wc.alpha(glow)), (0.75, wc.alpha(0.0))]);
+                            }
+                        }
+                        stroke_rrect(c, sx, sy, w, ch, 12.0, WHITE.alpha(if hot { 0.5 } else { 0.22 }));
                         let icx = sx + w / 2.0;
                         let icy = sy + ch / 2.0 - 12.0;
-                        c.rrect(icx - 18.0, icy - 18.0, 36.0, 36.0, 18.0, crate::desktop::widget_color(key).alpha(0.9));
-                        c.icon(&mut self.text, icx, icy, crate::desktop::widget_icon(key), 18.0, WHITE);
+                        let ir = if ch >= 90.0 { 18.0 } else { 13.0 };
+                        c.rrect(icx - ir, icy - ir, ir * 2.0, ir * 2.0, ir, wc.alpha(0.9));
+                        c.icon(&mut self.text, icx, icy, crate::desktop::widget_icon(key), ir, WHITE);
                         let ns = st(12.5, 650.0);
                         let name = crate::desktop::widget_name(key);
                         let nw = self.text.width(name, &ns);
@@ -579,12 +588,42 @@ impl Settings {
                         if hot {
                             let hs = st(10.5, 560.0);
                             let hw = self.text.width("Ustawienia", &hs);
-                            c.text(&mut self.text, icx - hw / 2.0, sy + ch / 2.0 + 33.0, "Ustawienia", &hs, crate::theme::accent());
+                            c.text(&mut self.text, icx - hw / 2.0, sy + ch / 2.0 + 33.0, "Ustawienia", &hs, FG2);
+                        }
+                        // a small window: the cards have no room for buttons (the tiles below still do it all)
+                        let room = ch >= 90.0;
+                        if room {
+                            self.mini(c, sx + w - 16.0, sy + 16.0, "x", Act::WidgetShow(key, false));
+                        }
+                        if room && i > 0 {
+                            self.mini(c, sx + 16.0, icy, "chevron-left", Act::DeskSlot(i - 1, key));
+                        }
+                        if room && i < last {
+                            self.mini(c, sx + w - 16.0, icy, "chevron-right", Act::DeskSlot(i + 1, key));
                         }
                         sx += w + gap;
                     }
                 }
                 y + ph + 14.0
+            }
+            Block::Gallery { title, hint, items } => {
+                let y = y + 14.0;
+                if vis(y, 30.0, wh) {
+                    c.text(&mut self.text, x0 + 2.0, y + 12.0, title, &st(14.0, 650.0), FG);
+                    right_text(c, &mut self.text, x0 + cw - 2.0, y + 12.0, hint, &st(12.5, 480.0), MUTED);
+                }
+                let y = y + 32.0;
+                let gap = 10.0;
+                let n = (((cw + gap) / 150.0).floor() as usize).clamp(2, 5);
+                let tw = (cw - gap * (n as f32 - 1.0)) / n as f32;
+                let th = 84.0;
+                for (i, (k, on)) in items.iter().enumerate() {
+                    let (tx, ty) = (x0 + (i % n) as f32 * (tw + gap), y + (i / n) as f32 * (th + gap));
+                    if vis(ty, th, wh) {
+                        self.widget_tile(c, k, *on, tx, ty, tw, th);
+                    }
+                }
+                y + items.len().div_ceil(n) as f32 * (th + gap) + 4.0
             }
             Block::Thumbs(items) => {
                 let gap = 12.0;
@@ -606,6 +645,43 @@ impl Settings {
                 if items.is_empty() { y } else { yy + cell + 14.0 }
             }
         }
+    }
+
+    // a small round button on a card of the desktop preview
+    fn mini(&mut self, c: &mut Canvas, cx: f32, cy: f32, icon: &str, a: Act) {
+        let hov = self.hit(cx - 12.0, cy - 12.0, 24.0, 24.0, Hit::A(a));
+        if hov {
+            c.rrect(cx - 10.0, cy - 10.0, 20.0, 20.0, 10.0, WHITE.alpha(0.24));
+        }
+        gl(c, &mut self.text, cx, cy, icon, 13.0, if hov { WHITE } else { WHITE.alpha(0.5) });
+    }
+
+    // a widget to pick: the tile adds it to the desktop or takes it off, the gear opens its settings
+    fn widget_tile(&mut self, c: &mut Canvas, k: &'static str, on: bool, x: f32, y: f32, w: f32, h: f32) {
+        let a = crate::theme::accent();
+        let hov = self.hit(x, y, w, h, Hit::A(Act::WidgetShow(k, !on)));
+        let (gx, gy) = (x + w - 17.0, y + 17.0);
+        let gear = self.hit(gx - 14.0, gy - 14.0, 28.0, 28.0, Hit::A(Act::Nav(Page::Widget(k))));
+        c.rrect(x, y, w, h, 12.0, if on { a.alpha(if hov { 0.24 } else { 0.17 }) } else { WHITE.alpha(if hov { 0.09 } else { 0.05 }) });
+        stroke_rrect(c, x, y, w, h, 12.0, if on { a.alpha(0.85) } else { HAIR });
+        let (mx, iy) = (x + w / 2.0, y + 32.0);
+        let wc = crate::desktop::widget_color(k);
+        if let Some(p) = crate::gfx::rrect_path(mx - 17.0, iy - 17.0, 34.0, 34.0, 10.0) {
+            crate::desktop::fill_lin(c, &p, (mx, iy - 17.0), (mx, iy + 17.0), &[(0.0, wc.mix(WHITE, 0.16)), (1.0, wc.mix(Rgba(0.0, 0.0, 0.0, 1.0), 0.14))]);
+        }
+        c.icon(&mut self.text, mx, iy, crate::desktop::widget_icon(k), 18.0, WHITE);
+        let name = crate::desktop::widget_name(k);
+        let ns = self.text.fit(name, &st(12.5, if on { 640.0 } else { 540.0 }), w - 16.0);
+        let nw = self.text.width(name, &ns);
+        c.text(&mut self.text, mx - nw / 2.0, y + 65.0, name, &ns, if on { FG } else { FG2 });
+        if on {
+            c.rrect(x + 9.0, y + 9.0, 16.0, 16.0, 8.0, a);
+            c.icon(&mut self.text, x + 17.0, y + 17.0, "check", 11.0, WHITE);
+        }
+        if gear {
+            c.rrect(gx - 11.0, gy - 11.0, 22.0, 22.0, 7.0, WHITE.alpha(0.16));
+        }
+        gl(c, &mut self.text, gx, gy, "settings", 14.0, if gear { FG } else if on || hov { MUTED } else { FAINT.alpha(0.3) });
     }
 
     fn thumb(&mut self, path: &str, max: u32) -> Option<std::rc::Rc<tiny_skia::Pixmap>> {
@@ -661,6 +737,7 @@ impl Settings {
         let ts = st(14.0, 650.0);
         c.text(&mut self.text, x + 16.0, y + 66.0, &tl.title, &ts, FG);
         let ss = st(12.0, 480.0);
+        let ss = self.text.fit(&tl.sub, &ss, w - 32.0);
         let s = crate::bar::elide(&mut self.text, &tl.sub, &ss, w - 32.0);
         c.text(&mut self.text, x + 16.0, y + 85.0, &s, &ss, MUTED);
     }
@@ -731,20 +808,20 @@ impl Settings {
         let xr = x0 + cw - 20.0;
         let ctl_w = self.ctl_w(&r.ctl, cw);
         let tmax = (xr - ctl_w - 18.0 - (x0 + 56.0)).max(80.0);
-        let ts = st(14.0, 560.0);
+        let ts = self.text.fit(&r.title, &st(14.0, 560.0), tmax);
         let title = crate::bar::elide(&mut self.text, &r.title, &ts, tmax);
         if r.sub.is_empty() {
             c.text(&mut self.text, x0 + 56.0, cy, &title, &ts, FG);
         } else {
             c.text(&mut self.text, x0 + 56.0, cy - 10.0, &title, &ts, FG);
-            let ss = st(12.0, 470.0);
+            let ss = self.text.fit(&r.sub, &st(12.0, 470.0), tmax);
             let sub = crate::bar::elide(&mut self.text, &r.sub, &ss, tmax);
             c.text(&mut self.text, x0 + 56.0, cy + 11.0, &sub, &ss, MUTED);
         }
         match &r.ctl {
             Ctl::None => {}
             Ctl::Text(s) => {
-                let vs = st(13.0, 500.0);
+                let vs = self.text.fit(s, &st(13.0, 500.0), cw * 0.55);
                 let s = crate::bar::elide(&mut self.text, s, &vs, cw * 0.55);
                 right_text(c, &mut self.text, xr, cy, &s, &vs, FG2);
             }
@@ -799,6 +876,20 @@ impl Settings {
                         c.rrect(x, yy, w, 30.0, 15.0, WHITE.alpha(if hov { 0.13 } else { 0.075 }));
                         c.text(&mut self.text, x + 14.0, yy + 15.0, l, &cs, FG2);
                     }
+                }
+            }
+            Ctl::Dots(items) => {
+                let mut x = xr - items.len() as f32 * 32.0 + 6.0;
+                if let Some(cur) = items.iter().find(|i| i.2) {
+                    right_text(c, &mut self.text, x - 14.0, cy, &cur.1, &st(13.0, 500.0), FG2);
+                }
+                for (col, _, on, act) in items {
+                    let hov = self.hit(x - 3.0, cy - 16.0, 32.0, 32.0, Hit::A(act.clone()));
+                    if *on || hov {
+                        stroke_rrect(c, x - 1.0, cy - 14.0, 28.0, 28.0, 14.0, WHITE.alpha(if *on { 0.9 } else { 0.35 }));
+                    }
+                    c.rrect(x + 3.0, cy - 10.0, 20.0, 20.0, 10.0, col.alpha(1.0));
+                    x += 32.0;
                 }
             }
             Ctl::Slider(v, sl, muted, mute_act) => {
@@ -891,6 +982,7 @@ impl Settings {
                     self.seg_w(items)
                 }
             }
+            Ctl::Dots(items) => items.len() as f32 * 32.0 + 100.0,
             Ctl::Slider(..) => (cw * 0.32).clamp(140.0, 260.0) + 58.0 + 44.0,
             Ctl::Field(..) => (cw * 0.42).clamp(200.0, 340.0),
             Ctl::Bar(..) => (cw * 0.26).clamp(120.0, 220.0) + 56.0,

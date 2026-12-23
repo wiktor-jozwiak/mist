@@ -299,8 +299,9 @@ fn worker(rx: Receiver<Req>, tx: Sender<Res>) {
                     if let Some(c) = bus.clone() {
                         let tx = tx.clone();
                         let _ = std::thread::Builder::new().name("bt-pair".into()).spawn(move || {
-                            let _ = c.call_method(Some("org.bluez"), path.as_str(), Some("org.freedesktop.DBus.Properties"), "Set", &("org.bluez.Device1", "Trusted", zbus::zvariant::Value::from(true)));
-                            let _ = c.call_method(Some("org.bluez"), path.as_str(), Some("org.bluez.Device1"), "Pair", &());
+                            if c.call_method(Some("org.bluez"), path.as_str(), Some("org.bluez.Device1"), "Pair", &()).is_ok() {
+                                let _ = c.call_method(Some("org.bluez"), path.as_str(), Some("org.freedesktop.DBus.Properties"), "Set", &("org.bluez.Device1", "Trusted", zbus::zvariant::Value::from(true)));
+                            }
                             let _ = tx.send(Res::BtDone(path.clone()));
                             let _ = tx.send(Res::Bt(bt_state(&c)));
                         });
@@ -345,6 +346,7 @@ enum Hit {
     Orb(u8),
     Dnd,
     Night,
+    Airplane,
     SoundHead,
     Slider(Slider),
     Prev,
@@ -387,6 +389,7 @@ pub struct Control {
     rx: (u64, u64, Instant), // /proc/net/dev totals
     rate: (f64, f64),
     night: bool,
+    airplane: bool,
     uptime: String,
     phone: Value,
     discovering: bool,
@@ -469,6 +472,7 @@ impl Control {
             rx: (r, t, Instant::now()),
             rate: (0.0, 0.0),
             night: night_on(),
+            airplane: crate::sysset::backend::airplane_flag(),
             uptime: uptime(),
             phone,
             discovering: false,
@@ -665,7 +669,11 @@ impl Control {
         let st = Style::ui(if slim { 10.5 } else { 11.5 }, 600.0).tnum();
         let tw = t.width(&txt, &st);
         let lh = crate::desktop::line_h(t, &st);
-        crate::desktop::text(c, t, x + w - (if slim { 9.0 } else { 12.0 }) - tw, y + (h - lh) / 2.0, &txt, &st, if v > 0.88 && !muted { INK } else { T2 }.alpha(a), false, None);
+        // right of the track; where the fill would cut through the number, it sits inside the fill
+        let tx = x + w - (if slim { 9.0 } else { 12.0 }) - tw;
+        let inside = !muted && x + fw > tx - 2.0;
+        let tx = if inside { tx.min(x + fw - tw - 8.0) } else { tx };
+        crate::desktop::text(c, t, tx, y + (h - lh) / 2.0, &txt, &st, if inside { INK } else { T2 }.alpha(a), false, None);
         self.hits.push(((o.0 + x, o.1 + y, w, h), Hit::Slider(s)));
     }
     fn pick_row(&mut self, c: &mut Canvas, t: &mut crate::text::Text, x: f32, y: f32, w: f32, icon: &str, title: &str, current: bool, hit: Hit, o: (f32, f32)) {
@@ -787,6 +795,12 @@ impl Control {
             let lh = crate::desktop::line_h(t, &st);
             crate::desktop::text(c, t, 4.0, y + (34.0 - lh) / 2.0, &format!("Działa {}", self.uptime), &st, T3, false, None);
             let bx = w - 3.0 * 34.0 - 2.0 * 6.0;
+            // airplane mode, left of the three: filled while on
+            let ax = bx - 40.0;
+            let on = self.airplane;
+            crate::desktop::rect(c, ax, y, 34.0, 34.0, 17.0, if on { accent() } else if self.hov(Hit::Airplane) { FILL2 } else { FILL });
+            c.icon(t, ax + 17.0, y + 17.0, "plane", 16.0, if on { WHITE } else { T1 });
+            self.hits.push(((o.0 + ax, o.1 + y, 34.0, 34.0), Hit::Airplane));
             self.btn(c, t, bx, y, "settings", 16.0, T1, Hit::Wallpaper, o);
             self.btn(c, t, bx + 40.0, y, "lock", 16.0, T1, Hit::Lock, o);
             self.btn(c, t, bx + 80.0, y, "power", 16.0, DANGER, Hit::Power, o);
@@ -1165,6 +1179,18 @@ impl Pane for Control {
                         let _ = std::fs::create_dir_all(format!("{}/.local/state/mist", std::env::var("HOME").unwrap_or_default()));
                         let _ = std::fs::write(night_path(), if self.night { "1" } else { "0" });
                         Act::Exec(night_cmd(self.night))
+                    }
+                    Some(Hit::Airplane) => {
+                        let on = !self.airplane;
+                        self.airplane = on;
+                        if on {
+                            self.bt.on = false;
+                        }
+                        // nmcli and BlueZ can take seconds: not on the UI thread
+                        let _ = std::thread::Builder::new().name("airplane".into()).spawn(move || {
+                            crate::sysset::backend::airplane_set(zbus::blocking::Connection::system().ok().as_ref(), on);
+                        });
+                        Act::Redraw
                     }
                     Some(Hit::SoundHead) => { self.go("sound", true); Act::Redraw }
                     Some(Hit::Prev) => Act::Exec(vec![bin, "msg".into(), "mist".into(), "media".into(), "prev".into()]),

@@ -62,6 +62,7 @@ pub fn glyph(name: &str) -> Option<char> {
         "doc" => 0xeaa2,
         "file" => 0xeaa4,
         "drive" => 0xeb1f,
+        "eject" => 0xefbc,
         "chevR" => 0xea61,
         "chevD" => 0xea5f,
         "chevU" => 0xea62,
@@ -313,7 +314,7 @@ impl Files {
         let labc = Style::ui(13.0, 560.0);
         // content height, then scroll limits
         let pins: Vec<(String, String, &'static str)> = self.pins.iter().map(|p| (fs::base(p), p.clone(), "pin")).collect();
-        let content = 26.0 + 30.0 * (self.places.len() + pins.len()) as f32 + 8.0 + 26.0 + 48.0 * self.drives.len() as f32 + 8.0 + 30.0 + 10.0;
+        let content = 26.0 + 30.0 * (self.places.len() + pins.len()) as f32 + 8.0 + 26.0 + 48.0 * self.drives.len() as f32 + 32.0 * self.vols.iter().filter(|v| v.mount.is_none()).count() as f32 + 8.0 + 30.0 + 10.0;
         let avail = sh - 44.0;
         w.side_scroll = w.side_scroll.clamp(0.0, (content - avail).max(0.0));
         let top = sy + 40.0;
@@ -360,6 +361,15 @@ impl Files {
                 let s = crate::bar::elide(t, &d.name, st, sw - 38.0 - 18.0);
                 p.c.text(t, sx + 38.0, y + 12.0, &s, st, FG);
                 let _ = iw;
+                // a removable drive mounted through UDisks: safe removal at the end of its name
+                if let Some(v) = self.vols.iter().find(|v| v.mount.as_deref() == Some(d.path.as_str())) {
+                    let k = Hit::Eject(v.drive.clone());
+                    let (ex, ey) = (sx + sw - 36.0, y + 1.0);
+                    if p.hit(ex, ey, 24.0, 20.0, k, "Wysuń") {
+                        p.c.rrect(ex, ey, 24.0, 20.0, 6.0, WHITE.alpha(0.10));
+                    }
+                    gl(p.c, t, ex + 12.0, ey + 10.0, "eject", 14.0, FG);
+                }
                 p.c.text(t, sx + 38.0, y + 35.0, &info, &small, FAINT);
                 let bw = sw - 38.0 - 18.0;
                 let used = if d.size > 0 { 1.0 - d.free as f32 / d.size as f32 } else { 0.0 };
@@ -367,6 +377,17 @@ impl Files {
                 p.c.rrect(sx + 38.0, y + 22.0, (bw * used).max(4.0), 4.0, 2.0, if used > 0.9 { BAD } else { acc().alpha(0.85) });
             }
             y += 48.0;
+        }
+        // plugged in, not mounted yet: a click mounts and opens it
+        for v in self.vols.iter().filter(|v| v.mount.is_none()) {
+            if vis(y, 30.0) {
+                let hov = p.hit(sx + 8.0, y, sw - 16.0, 30.0, Hit::Mount(v.obj.clone()), "");
+                row_bg(p, y, 30.0, false, hov, false);
+                gl(p.c, t, sx + 8.0 + 10.0 + 8.5, y + 15.0, "drive", 17.0, FAINT);
+                let s = crate::bar::elide(t, &v.name, &lab, sw - 38.0 - 18.0);
+                p.c.text(t, sx + 38.0, y + 15.0, &s, &lab, FG2);
+            }
+            y += 32.0;
         }
         y += 8.0;
         if vis(y, 30.0) {

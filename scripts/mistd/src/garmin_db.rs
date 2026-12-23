@@ -202,6 +202,15 @@ pub fn query_garmin() -> R<J> {
     garmin_from(&open()?, Utc::now().timestamp(), local_midnight(Local::now().date_naive()).timestamp()).map_err(|e| e.to_string())
 }
 
+const BB_LAST: &str = "SELECT level FROM body_battery_intraday WHERE timestamp > ?1 ORDER BY timestamp DESC LIMIT 1";
+/// The newest Body Battery level of the last 24 h.
+pub fn last_body_battery(now: i64) -> Option<i64> {
+    last_bb_from(&open().ok()?, now)
+}
+fn last_bb_from(c: &Connection, now: i64) -> Option<i64> {
+    c.query_row(BB_LAST, [now - 86400], |r| r.get(0)).ok().flatten()
+}
+
 fn garmin_from(c: &Connection, now: i64, midnight: i64) -> rusqlite::Result<J> {
     let day = now - 86400;
     let (ready, level): (Option<i64>, Option<String>) = c
@@ -214,7 +223,7 @@ fn garmin_from(c: &Connection, now: i64, midnight: i64) -> rusqlite::Result<J> {
         "LOW" => "niska".into(), "POOR" => "słaba".into(), other => other.to_lowercase(),
     };
     let one = |sql: &str, arg: i64| -> Option<i64> { c.query_row(sql, [arg], |r| r.get(0)).ok().flatten() };
-    let bb = one("SELECT level FROM body_battery_intraday WHERE timestamp > ?1 ORDER BY timestamp DESC LIMIT 1", day);
+    let bb = last_bb_from(c, now);
     let stress = one("SELECT level FROM stress_intraday WHERE timestamp > ?1 AND level >= 0 ORDER BY timestamp DESC LIMIT 1", day);
     let steps = one("SELECT SUM(steps) FROM steps_intraday WHERE timestamp >= ?1", midnight).unwrap_or(0);
     // 30-minute means over the last day, for the curve
@@ -236,14 +245,17 @@ fn garmin_from(c: &Connection, now: i64, midnight: i64) -> rusqlite::Result<J> {
     let last = nights.first().copied().unwrap_or_default();
     let base: Vec<f64> = nights.iter().skip(1).take(7).filter_map(|n| n.2).filter(|x| *x > 0.0).collect();
     let device: String = c.query_row("SELECT device_name FROM device_sync ORDER BY timestamp DESC LIMIT 1", [], |r| r.get(0)).unwrap_or_else(|_| "Garmin".into());
-    let (workout, detail): (Option<String>, Option<String>) = c
-        .query_row("SELECT title, detail FROM suggested_workout WHERE timestamp > ?1 ORDER BY timestamp DESC LIMIT 1", [day], |r| Ok((r.get(0)?, r.get(1)?)))
+    // where the curve starts and ends (its time axis)
+    let bb_from = one("SELECT MIN(timestamp) FROM body_battery_intraday WHERE timestamp > ?1", day);
+    let bb_to = one("SELECT MAX(timestamp) FROM body_battery_intraday WHERE timestamp > ?1", day);
+    let (workout, detail, kind): (Option<String>, Option<String>, Option<String>) = c
+        .query_row("SELECT title, detail, kind FROM suggested_workout WHERE timestamp > ?1 ORDER BY timestamp DESC LIMIT 1", [day], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .unwrap_or_default();
     Ok(json!({
-        "device": device, "ready": ready, "level": level, "bb": bb, "bbSeries": bb_series,
+        "device": device, "ready": ready, "level": level, "bb": bb, "bbSeries": bb_series, "bbFrom": bb_from, "bbTo": bb_to,
         "sleepSec": last.0, "sleepScore": last.1, "hrv": last.2.map(r0), "rhr": last.3,
         "hrv7": if base.is_empty() { None } else { Some(r0(base.iter().sum::<f64>() / base.len() as f64)) },
-        "stress": stress, "steps": steps, "workout": workout, "workoutDetail": detail,
+        "stress": stress, "steps": steps, "workout": workout, "workoutDetail": detail, "workoutKind": kind,
     }))
 }
 
@@ -364,6 +376,9 @@ mod tests {
         assert_eq!((g["bb"].as_i64(), g["stress"].as_i64(), g["steps"].as_i64()), (Some(58), Some(25), Some(1200)));
         assert_eq!((g["hrv"].as_i64(), g["hrv7"].is_null()), (Some(54), true));
         assert_eq!(g["workout"], "Base");
+        assert_eq!((g["workoutKind"].as_str(), g["bbFrom"].as_i64()), (Some("easy"), Some(ts - 600)));
+        assert_eq!(g["bbTo"].as_i64(), Some(ts - 300));
+        assert_eq!((last_bb_from(&c, ts), last_bb_from(&c, ts + 2 * 86400)), (Some(58), None));
 
         let r = running_from(&c, now).unwrap();
         assert_eq!(r["yearN"].as_i64(), Some(2));

@@ -79,15 +79,38 @@ fn overview_elements(r: &mut GlesRenderer, w: &Window, from: Rectangle<i32, Logi
 }
 
 /// Does the window (at `loc`, with its bar) show on the output rect?
-/// The output's topmost window is fullscreen: the shell's chrome (top layer, Mist's bar / dock / island)
-/// steps aside for it, drawn and hit-tested neither; menus, popups, Spotlight and the lock stay above.
+/// One window of the stack as the fullscreen rule sees it.
+pub struct Stacked {
+    pub full: bool,
+    /// an X11 override-redirect surface: tooltips, menus, games' helper windows
+    pub helper: bool,
+    /// its centre is on the output (a neighbour's shadow reaching over the edge does not count)
+    pub here: bool,
+    /// smaller than a quarter of the output
+    pub small: bool,
+    pub active: bool,
+}
+
+/// Front to back: the first window that matters is fullscreen. Helpers, windows of other monitors and small
+/// unfocused ones (a chat or launcher popping up over a game) do not bring the shell's chrome back.
+pub fn full_on_top(stack: impl Iterator<Item = Stacked>) -> bool {
+    stack.filter(|w| !w.helper && w.here && (w.full || w.active || !w.small)).map(|w| w.full).next().unwrap_or(false)
+}
+
+/// The output's topmost window that matters is fullscreen: the shell's chrome (top layer, Mist's bar / dock /
+/// island) steps aside for it, drawn and hit-tested neither; menus, popups, Spotlight and the lock stay above.
 pub fn fullscreen_top(space: &Space<Window>, output: &Output) -> bool {
     let Some(og) = space.output_geometry(output) else { return false };
-    space.elements().rev().find(|w| space.element_bbox(w).is_some_and(|b| b.overlaps(og))).is_some_and(|w| match (w.toplevel(), w.x11_surface()) {
-        (Some(t), _) => t.with_pending_state(|s| s.states.contains(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Fullscreen)),
-        (_, Some(x)) => x.is_fullscreen(),
-        _ => false,
-    })
+    full_on_top(space.elements().rev().filter_map(|w| {
+        let g = space.element_geometry(w)?;
+        Some(Stacked {
+            full: crate::wm::is_fullscreen(w),
+            helper: w.x11_surface().is_some_and(|x| x.is_override_redirect()),
+            here: og.contains(g.loc + Point::from((g.size.w / 2, g.size.h / 2))),
+            small: (g.size.w as i64 * g.size.h as i64) * 4 < og.size.w as i64 * og.size.h as i64,
+            active: crate::wm::data(w).active.get(),
+        })
+    }))
 }
 
 /// A layer that a fullscreen window hides (see `fullscreen_top`).
@@ -412,5 +435,28 @@ pub fn send_frames(space: &Space<Window>, lock: Option<&LockSurface>, output: &O
     }
     if let Some(l) = lock {
         smithay::desktop::utils::send_frames_surface_tree(l.wl_surface(), output, now, zero, |_, _| Some(output.clone()));
+    }
+}
+
+#[cfg(test)]
+mod fullscreen_tests {
+    use super::{full_on_top, Stacked};
+
+    fn w(full: bool, helper: bool, here: bool, small: bool, active: bool) -> Stacked {
+        Stacked { full, helper, here, small, active }
+    }
+
+    #[test]
+    fn chrome_stays_hidden_over_a_game() {
+        let game = || w(true, false, true, false, false);
+        assert!(full_on_top([game()].into_iter()));
+        // an invisible helper, a neighbour monitor's window, a small popup that did not take the focus
+        for above in [w(false, true, true, true, false), w(false, false, false, false, true), w(false, false, true, true, false)] {
+            assert!(full_on_top([above, game()].into_iter()));
+        }
+        // Alt+Tab to another window, small or big: the shell is back
+        assert!(!full_on_top([w(false, false, true, true, true), game()].into_iter()));
+        assert!(!full_on_top([w(false, false, true, false, false), game()].into_iter()));
+        assert!(!full_on_top([w(false, false, true, true, false)].into_iter()));
     }
 }

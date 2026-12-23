@@ -35,14 +35,14 @@ anim() { # <frames pattern> <fps> <out>; once more if ffmpeg crashes (it did onc
 magick -size 800x500 xc:black -fill white -draw "roundrectangle 0,0 799,499 18,18" "$w/tile.png"
 round() { magick "$1" "$w/tile.png" -alpha off -compose CopyOpacity -composite "$2"; }
 
-# 1. the live wallpaper: 4 s of dunes, 12 fps
-HOME=$w/home MIST_WALL_FRAMES=48 MIST_WALL_FPS=12 "$wall" --png "$w/f/wall" dunes 800 500 >/dev/null 2>&1
+# 1. the live wallpaper: 4 s of the whale in the clouds, 12 fps
+HOME=$w/home MIST_WALL_FRAMES=48 MIST_WALL_FPS=12 "$wall" --png "$w/f/wall" whales 800 500 >/dev/null 2>&1
 for f in "$w"/f/wall.*.ppm; do n=${f##*/wall.}; round "$f" "$w/f/wallr.${n%.ppm}.png"; done
 anim "$w/f/wallr.%03d.png" 12 "$out/wallpaper.webp"
 
 # 2. the weather card over its sky in the rain, where the shell puts them (layout.json from --desk-png)
 HOME=$w/home "$ui" --desk-png "$w/desk" >/dev/null 2>&1
-HOME=$w/home "$wall" --png "$w/bg.ppm" dunes 1920 1080 >/dev/null 2>&1
+HOME=$w/home "$wall" --png "$w/bg.ppm" ocean 1920 1080 >/dev/null 2>&1
 read -r cx cy sx sy sw sh <<EOF
 $(sed -E 's/.*"card":\[([0-9-]+),([0-9-]+)\].*"sky":\[([0-9-]+),([0-9-]+),([0-9]+),([0-9]+)\].*/\1 \2 \3 \4 \5 \6/' "$w/desk/layout.json")
 EOF

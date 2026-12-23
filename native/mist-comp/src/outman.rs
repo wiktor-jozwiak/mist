@@ -1,8 +1,9 @@
 //! wlr-output-management v4: monitor setup from outside (wlr-randr, kanshi, nwg-displays, wdisplays).
 //!
 //! Heads are the outputs with their modes; a configuration may set mode (DRM backend: any of the
-//! connector's modes), position, scale, transform and adaptive sync on enabled outputs. Turning an output
-//! off is not supported (the configuration fails). After a change every manager gets the heads anew
+//! connector's modes), position, scale, transform and adaptive sync on enabled outputs, and turn outputs
+//! off and on again (at least one stays on; a turned-off output stays in the list, disabled). Off lasts until
+//! the connector is unplugged or the compositor restarts. After a change every manager gets the heads anew
 //! (finished + new heads, a new serial), which clients handle like a hotplug.
 use std::sync::Mutex;
 
@@ -136,6 +137,25 @@ impl MistComp {
             }
             heads.push(h);
         }
+        // turned off: still a head (disabled), or nothing could turn it on again
+        for o in &self.off_outputs {
+            let Ok(h) = client.create_resource::<ZwlrOutputHeadV1, String, MistComp>(&dh, m.version(), o.name()) else { continue };
+            m.head(&h);
+            h.name(o.name());
+            h.description(o.description());
+            for md in o.modes() {
+                let Ok(mr) = client.create_resource::<ZwlrOutputModeV1, (String, WlMode), MistComp>(&dh, m.version(), (o.name(), md)) else { continue };
+                h.mode(&mr);
+                mr.size(md.size.w, md.size.h);
+                mr.refresh(md.refresh);
+                if Some(md) == o.preferred_mode() {
+                    mr.preferred();
+                }
+                modes.push(mr);
+            }
+            h.enabled(0);
+            heads.push(h);
+        }
         // clients (wlr-randr) wait for a non-zero serial
         if self.outman.serial == 0 {
             self.outman.serial = 1;
@@ -161,17 +181,63 @@ impl MistComp {
         }
     }
 
+    /// Turn an output off (its windows move to another one) or on again. The last one stays on.
+    pub fn set_output_enabled(&mut self, name: &str, on: bool) -> Result<(), &'static str> {
+        if on {
+            let Some(i) = self.off_outputs.iter().position(|o| o.name() == name) else { return Err("not turned off") };
+            let o = self.off_outputs.remove(i);
+            if self.udev.is_some() {
+                crate::udev::rescan(self);
+            } else {
+                let at = o.current_location();
+                self.space.map_output(&o, at);
+                self.hypr_event("monitoraddedv2", &format!("0,{name},{}", o.description()));
+                self.apply_output_conf();
+                self.fix_ws();
+                self.outman_changed();
+            }
+        } else {
+            let outputs: Vec<Output> = self.space.outputs().cloned().collect();
+            let Some(o) = outputs.iter().find(|o| o.name() == name).cloned() else { return Err("no such output") };
+            let Some(to) = outputs.iter().find(|t| t.name() != name).cloned() else { return Err("the last output cannot be turned off") };
+            // windows on it: the same place on the other one, joining the workspace shown there
+            let from = self.space.output_geometry(&o).unwrap_or_default().loc;
+            let dest = self.space.output_geometry(&to).unwrap_or_default().loc;
+            let windows: Vec<_> = self.space.elements().filter(|w| self.output_of(w).as_ref() == Some(&o)).cloned().collect();
+            for w in windows {
+                let loc = self.space.element_location(&w).unwrap_or_default() - from + dest;
+                self.space.map_element(w.clone(), loc, false);
+                self.settle_ws(&w);
+            }
+            self.off_outputs.push(o.clone());
+            if self.udev.is_some() {
+                crate::udev::rescan(self);
+            } else {
+                self.space.unmap_output(&o);
+                self.hypr_event("monitorremovedv2", &format!("0,{name},{}", o.description()));
+                self.fix_ws();
+                self.outman_changed();
+            }
+        }
+        self.force_full = true;
+        self.dirty = true;
+        Ok(())
+    }
+
     /// Check (and with `apply`, carry out) a configuration.
     fn outman_run(&mut self, conf: &Conf, apply: bool) -> Result<(), &'static str> {
         if conf.serial != self.outman.serial {
             return Err("cancelled");
         }
-        if !conf.disabled.lock().unwrap().is_empty() {
-            return Err("turning an output off is not supported");
-        }
+        let disabled = conf.disabled.lock().unwrap().clone();
         let wishes = conf.wishes.lock().unwrap().clone();
+        let enabled: Vec<String> = self.space.outputs().map(|o| o.name()).collect();
+        let left = enabled.iter().filter(|n| !disabled.contains(n)).count() + wishes.iter().filter(|w| !enabled.contains(&w.output)).count();
+        if left == 0 {
+            return Err("the last output cannot be turned off");
+        }
         for w in &wishes {
-            let Some(o) = self.space.outputs().find(|o| o.name() == w.output).cloned() else { return Err("no such output") };
+            let Some(o) = self.space.outputs().chain(&self.off_outputs).find(|o| o.name() == w.output).cloned() else { return Err("no such output") };
             if let Some(md) = w.mode {
                 let same = o.current_mode() == Some(md);
                 if !same && (self.udev.is_none() || !o.modes().contains(&md)) {
@@ -184,6 +250,17 @@ impl MistComp {
         }
         if !apply {
             return Ok(());
+        }
+        // turn on first (there is always one to move windows to), then off
+        for w in &wishes {
+            if self.off_outputs.iter().any(|o| o.name() == w.output) {
+                self.set_output_enabled(&w.output, true)?;
+            }
+        }
+        for name in &disabled {
+            if self.space.outputs().any(|o| o.name() == *name) {
+                self.set_output_enabled(name, false)?;
+            }
         }
         for w in wishes {
             let Some(o) = self.space.outputs().find(|o| o.name() == w.output).cloned() else { continue };

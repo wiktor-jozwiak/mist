@@ -60,7 +60,8 @@ pub enum Hit {
 }
 
 pub struct Bar {
-    key: (String, bool, i32, bool),
+    // title, focused, width, buttons hovered, text scale (bits)
+    key: (String, bool, i32, bool, u32),
     pub buf: MemoryRenderBuffer,
 }
 
@@ -68,6 +69,19 @@ pub struct Bar {
 #[derive(Default)]
 pub struct Deco {
     pub bar: RefCell<Option<Bar>>,
+}
+
+/// The shell's text size (accessibility) for the titles: MIST_TEXT_SCALE, else `text_scale` in Mist's
+/// settings.json. Read at start and on `reload`.
+pub fn load_text_scale() {
+    let k = std::env::var("MIST_TEXT_SCALE").ok().and_then(|v| v.parse().ok()).or_else(|| {
+        let home = std::env::var("HOME").ok()?;
+        json_text_scale(&std::fs::read_to_string(format!("{home}/.config/mist/settings.json")).ok()?)
+    });
+    crate::text::set_scale(k.unwrap_or(1.0));
+}
+fn json_text_scale(s: &str) -> Option<f32> {
+    serde_json::from_str::<serde_json::Value>(s).ok()?["text_scale"].as_f64().map(|k| k as f32)
 }
 
 fn btn_cx(i: usize) -> f32 {
@@ -161,7 +175,7 @@ impl MistComp {
                 continue;
             }
             let width = w.geometry().size.w.max(1);
-            let key = (crate::hyprcompat::title(&w), focused.as_ref() == Some(&w), width, self.bar_hovered == Some(d.addr.get()));
+            let key = (crate::hyprcompat::title(&w), focused.as_ref() == Some(&w), width, self.bar_hovered == Some(d.addr.get()), crate::text::scale().to_bits());
             if d.deco.bar.borrow().as_ref().is_some_and(|b| b.key == key) {
                 continue;
             }
@@ -415,6 +429,13 @@ impl MistComp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn text_scale_from_settings() {
+        assert_eq!(super::json_text_scale(r#"{"text_scale":1.25}"#), Some(1.25));
+        assert_eq!(super::json_text_scale(r#"{"motion":"reduced"}"#), None);
+        assert_eq!(super::json_text_scale("broken"), None);
+    }
+
     #[test]
     fn frame_edge_band() {
         use super::{frame_edge, EDGE, EDGE_OVER};

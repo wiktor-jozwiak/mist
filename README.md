@@ -18,7 +18,7 @@
 
 <br>
 
-<img src="docs/img/desktop-en.webp" alt="The Mist desktop: top bar, clock, weather, readiness and running cards, dock" width="100%">
+<img src="docs/img/desktop-en.webp" alt="The Mist desktop: top bar, clock, weather, readiness and running cards, dock over a live wallpaper of the Earth from orbit" width="100%">
 
 <table>
   <tr>
@@ -46,97 +46,111 @@ The look borrows from macOS on purpose; everything under it is a Linux desktop.
 > Mist is one person's daily desktop (Arch / CachyOS, two monitors, NVIDIA). It is shared because it works,
 > not because it is finished: expect to read some code.
 
+## Quick start
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+The whole desktop in a window on the one you use now; close it and nothing stays behind. Arch package and dependencies: [Install](#install).
+
+## New in 0.5.0
+
+- **Bluetooth pairing** with a PIN or a code, and **USB drives** in Mist Files.
+- **Updates from Settings**: one click installs a new release, with rollback.
+- **46 live wallpapers**, most of them redrawn: landscapes, fairy tales, night scenes.
+
 ## Tour
+
+### The desktop
 
 <div align="center">
 
 <img src="docs/img/island.webp" alt="Dynamic Island: a notification, the volume, rain soon, the next event" width="100%">
 
-<sub>Dynamic Island: notifications, volume, rain nowcast, the next event</sub>
+<sub>Dynamic Island: media, timers, calls, notifications, volume, rain in the next hour, the next event</sub>
 
-<br><br>
+</div>
 
-<table>
-  <tr>
-    <td width="50%" align="center"><img src="docs/img/weather.webp" alt="The weather card in the rain, over its live sky" width="100%"><br><sub>Weather card over a live sky that follows the weather and the hour</sub></td>
-    <td width="50%" align="center"><img src="docs/img/wallpaper.webp" alt="The dunes, a live GLSL wallpaper" width="100%"><br><sub>Live wallpapers in GLSL, photos, or the sky of the current weather</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/img/panels/start.webp" alt="Start: search field, favourite apps, today's calendar, the phone" width="100%"><br><sub>Start: apps, files, commands, today and the phone</sub></td>
-    <td align="center"><img src="docs/img/panels/spotlight.webp" alt="Spotlight answering 128*42" width="100%"><br><sub>Spotlight: apps, files, commands, math, units, time zones, emoji, web</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/img/panels/files.webp" alt="Mist Files: a folder in the details view" width="100%"><br><sub>Mist Files, also the file chooser of every app</sub></td>
-    <td align="center"><img src="docs/img/panels/player.webp" alt="Mist Player: the controls over a video" width="100%"><br><sub>Mist Player on libmpv: chapters, tracks, picture in picture</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/img/panels/settings.webp" alt="Settings, the Personalization page" width="100%"><br><sub>Settings: every option in one window, applied at once</sub></td>
-    <td align="center"><img src="docs/img/panels/control.webp" alt="Control centre" width="100%"><br><sub>Control centre: network, Bluetooth, phone, sound, night light</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/img/panels/calendar.webp" alt="Calendar" width="100%"><br><sub>Calendar: the month, the agenda, new events</sub></td>
-    <td align="center"><img src="docs/img/panels/emoji.webp" alt="The emoji picker" width="100%"><br><sub>Emoji picker with search and categories</sub></td>
-  </tr>
-</table>
+- **Top bar and dock:** active app, system tray, network, Bluetooth, sound, CPU and memory; pinned and running
+  apps with magnification and live window thumbnails.
+- **Clock and glass cards:** weather, Garmin readiness, running, music, calendar, system, world clocks, notes with
+  to-dos, Sun and Moon, a photo frame, device batteries. Garmin cards show your own Garmin Connect data from a
+  local SQLite file and stay hidden until you log in once ([guide](docs/guides/garmin.md)).
+- **Island:** a click on the pill opens its card, a second click closes it. A mistake in a configuration file is
+  reported there, with the line and column.
 
-<img src="docs/img/themes.webp" alt="The control centre in the seven built-in themes" width="100%">
-
-<sub>Mist, Catppuccin, Nord, Gruvbox, Tokyo Night, Rosé Pine, Dracula, or your own JSON file. Glass, windows and accent switch live.</sub>
-
-<br><br>
+### Weather and live wallpapers
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="native/assets/icons/hicolor/scalable/apps/mist-files.svg" alt="" width="88"><br><b>Mist Files</b><br><sub>tabs, previews, smart search, the system's file chooser</sub></td>
-    <td align="center" width="33%"><img src="native/assets/icons/hicolor/scalable/apps/mist-player.svg" alt="" width="88"><br><b>Mist Player</b><br><sub>libmpv, MPRIS, picture in picture, frame pacing</sub></td>
-    <td align="center" width="33%"><img src="native/assets/icons/hicolor/scalable/apps/mist-settings.svg" alt="" width="88"><br><b>Settings</b><br><sub>display, sound, network, desktop, widgets, language</sub></td>
+    <td width="50%" align="center"><img src="docs/img/weather.webp" alt="The weather card in the rain, over its live sky" width="100%"><br><sub>The weather card's sky follows the weather and the hour you point at</sub></td>
+    <td width="50%" align="center"><img src="docs/img/wallpaper.webp" alt="A whale above the clouds, a live wallpaper" width="100%"><br><sub>Live wallpapers in GLSL, photos, or the sky of the current weather</sub></td>
   </tr>
 </table>
 
-<br>
+<img src="docs/img/wallpapers.webp" alt="Nine live wallpapers: ocean at sunset, castle above the clouds, whale, fox and aurora, koi pond, sakura, black hole, synthwave, mushroom village" width="100%">
+
+46 live scenes: landscapes, fairy tales and night scenes. Some follow the real sun, moon and weather. Only the
+scene on screen is compiled, and it is drawn at low GPU priority so it does not hold up your windows.
+[Weather](https://open-meteo.com) comes from Open-Meteo, no account.
+
+### Panels
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/img/panels/start.webp" alt="Start: search field, favourite apps, today's calendar, the phone" width="100%"><br><sub><b>Start</b>: apps, files, commands, today and the phone</sub></td>
+    <td width="50%" align="center"><img src="docs/img/panels/spotlight.webp" alt="Spotlight answering 128*42" width="100%"><br><sub><b>Spotlight</b>: apps, files, math, units, time zones, emoji, web</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/img/panels/control.webp" alt="Control centre" width="100%"><br><sub><b>Control centre</b>: network, Bluetooth, phone, sound, night light</sub></td>
+    <td align="center"><img src="docs/img/panels/calendar.webp" alt="Calendar" width="100%"><br><sub><b>Calendar</b>: the month, the agenda, new events</sub></td>
+  </tr>
+</table>
+
+Also: app switcher, notification centre, clipboard history, emoji picker, session menu, window snapping in the
+style of Windows 11 (`Super + Z`), a lock screen on PAM, and screenshots over a frozen screen with OCR and a
+colour picker.
+
+### Apps
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/img/panels/files.webp" alt="Mist Files: a folder in the details view" width="100%"><br><sub><b>Mist Files</b>: tabs, previews, smart search, USB drives; also the file chooser of every app</sub></td>
+    <td width="33%" align="center"><img src="docs/img/panels/player.webp" alt="Mist Player: the controls over a video" width="100%"><br><sub><b>Mist Player</b> on libmpv: chapters, tracks, MPRIS, picture in picture</sub></td>
+    <td width="33%" align="center"><img src="docs/img/panels/settings.webp" alt="Settings, the Personalization page" width="100%"><br><sub><b>Settings</b>: every option in one window, applied at once</sub></td>
+  </tr>
+</table>
+
+### Themes
+
+<img src="docs/img/themes.webp" alt="The Settings window in the seven built-in themes" width="100%">
+
+Mist, Catppuccin, Nord, Gruvbox, Tokyo Night, Rosé Pine, Dracula, or your own JSON file. Glass, windows and
+accent switch live, in the shell and in the apps.
+
+<div align="center">
 
 <a href="https://youtu.be/mwisDtz0Yd0"><img src="docs/img/demo-poster.webp" alt="Mist demo video (40 s)" width="720"></a>
 
-<sub>40 s demo, recorded in a headless <code>mist-comp</code> session with demo data · <a href="https://github.com/user-attachments/assets/ed8137a5-daf5-488e-8515-686aa54e6e07">MP4</a></sub>
+<sub>40 s demo of an earlier version, recorded in a headless <code>mist-comp</code> session with demo data · <a href="https://github.com/user-attachments/assets/ed8137a5-daf5-488e-8515-686aa54e6e07">MP4</a></sub>
 
 </div>
 
 ## What you get
 
-**The shell**
+Mist replaces the usual pile of separate programs:
 
-- **Top bar:** active app, system tray (StatusNotifierItem + dbusmenu), network, Bluetooth, audio, CPU and
-  memory, clock.
-- **Dock:** pinned and running apps, magnification, a window picker with live thumbnails.
-- **Dynamic Island:** media with an equalizer, timers, phone calls, notifications, volume, Caps Lock, and a
-  note when a configuration file has a mistake (with the line and column).
-- **Panels:** Start, Spotlight, app switcher, control centre, notification centre, calendar, clipboard history,
-  emoji picker, session menu. Search fields work like any text field: caret, arrows, Shift and Ctrl+A select.
-- **Screenshots:** a region picked over the frozen screen, a toolbar, text from the screen (OCR), a colour picker.
-- **Window snapping**, Windows 11 style: drag to an edge or corner, Snap Layouts on the green button or
-  `Super + Z`, Snap Assist.
-- **Lock screen** on PAM, with its own clock style, blur and dimming.
-
-**The desktop**
-
-- **Clock and glass cards:** weather, Garmin readiness, running, music, calendar, system, world clocks, a note
-  with to-dos, the day's progress, Sun and Moon, a photo frame, device batteries. Garmin cards show your own
-  Garmin Connect data synced into a local SQLite file and stay hidden until you log in once
-  ([guide](docs/guides/garmin.md)).
-- **Weather** from [Open-Meteo](https://open-meteo.com), no account: hourly curve, four days, rain in the next
-  hour, the Sun's and the Moon's day. The card's sky is drawn live for the weather and the hour you point at,
-  over one of five landscapes (fields, a lake, mountains, a city, the sea).
-- **Wallpapers:** photos, live GLSL scenes, or the sky of the current weather.
-- **Themes:** Mist, Catppuccin, Nord, Gruvbox, Tokyo Night, Rosé Pine, Dracula, or your own JSON file. Glass,
-  windows and accent switch live in the shell and in Files, Player and Settings.
-
-**What it replaces**
-
-- **Daemons:** the notification server, the polkit agent, the lock screen, idle and sleep.
-- **Apps:** Mist Files, Mist Player, and Settings (display, sound, Bluetooth, network, power, apps, wallpaper,
-  desktop and widgets, lock screen, notifications, language).
-- **Phone**, through KDE Connect: battery, notifications, texts and contacts in a panel, calls in the island
-  (ADB as a fallback for calls).
+| Instead of | Mist has |
+|---|---|
+| a notification daemon, polkit agent, locker, idle daemon | all four in the shell |
+| a file manager, video player, settings app | Mist Files, Mist Player, Settings |
+| a Bluetooth agent | pairing with a PIN or a code, asked in a sheet (keyboards, phones, older headsets) |
+| a USB automounter | USB sticks, SD cards and disks in Files: click to mount, button to eject (encrypted volumes not yet) |
+| a phone companion | KDE Connect: battery, notifications, texts, contacts, calls in the island (ADB fallback for calls) |
+| updating by hand | Settings > Updates installs a new release, verifies it and rolls back if it fails (from 0.5.0) |
 
 The interface is in **English, Polski, Deutsch, Español and Français**, following `$LANG` or the choice in
 Settings. A language is one JSON file in [native/assets/i18n](native/assets/i18n).
@@ -161,7 +175,7 @@ time around three rules:
 <br>
 
 **Shells.** Each one alone in a fresh headless sway on the GPU (RTX 4060, two 1080p outputs), with the
-configuration its package ships; 3 runs, median ([bench/shells.sh](bench/shells.sh)). *Idle*: nothing happens
+configuration its package ships; 3 runs, median, November 2026 ([bench/shells.sh](bench/shells.sh)). *Idle*: nothing happens
 for a minute. *Active*: a workspace switch every 2 s, a window opened every 6 s, a notification every 10 s.
 CPU is % of one core.
 
@@ -194,7 +208,7 @@ wake-ups, per-process numbers and the earlier live-session measurements:
 
 ## mist-comp
 
-Mist's own Wayland compositor, about 14 000 lines of Rust on [Smithay], with a greeter. It runs the same shell
+Mist's own Wayland compositor, about 15 000 lines of Rust on [Smithay], with a greeter. It runs the same shell
 and answers enough of Hyprland's IPC that `hyprctl` and Mist's scripts work unchanged. It is experimental, and
 the author's daily session next to Hyprland.
 
@@ -206,7 +220,7 @@ the author's daily session next to Hyprland.
 - **Session:** DRM / KMS through logind, hotplug, VRR, explicit sync, XWayland, screen sharing through the
   portal, about 45 protocols. After a crash the windows come back on their workspaces; `mist-session restart`
   loads a new build without logging out.
-- **Tested:** 66 nested tests on a headless backend, run by CI on the software renderer.
+- **Tested:** more than 80 nested tests on a headless backend, run by CI on the software renderer.
 
 Not there yet: tiling, tearing control, verified direct scan-out on NVIDIA. Configuration:
 [docs/CONFIG.md](docs/CONFIG.md#compconf-outputs-mist-comp-only); `mist-comp migrate` converts a Hyprland
@@ -235,6 +249,9 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 Prebuilt binaries are attached to every [release](https://github.com/wiktor-jozwiak/mist/releases).
 
+Updating: Settings > Updates, or `scripts/update.sh install <version>` (from 0.5.0). A checkout with local
+changes is never touched.
+
 <details>
 <summary>Dependencies</summary>
 
@@ -245,7 +262,7 @@ Prebuilt binaries are attached to every [release](https://github.com/wiktor-jozw
 
 **Runtime:** `pipewire-pulse`, `wireplumber`, `networkmanager`, `wl-clipboard`, `grim`, `slurp`, `polkit`,
 `noto-fonts`, `noto-fonts-emoji`. Optional: `ddcutil` (monitor brightness), `kdeconnect` or `android-tools`
-(phone). What each one turns on: [docs/CONFIG.md](docs/CONFIG.md#optional-integrations).
+(phone), `bluez` and `bluez-utils` (Bluetooth), `udisks2` (USB drives). What each one turns on: [docs/CONFIG.md](docs/CONFIG.md#optional-integrations).
 
 **Font:** the UI is drawn for SF Pro, which Mist cannot ship. Without it Mist uses Inter, then Noto Sans.
 
@@ -291,11 +308,11 @@ cd native && cargo build --release && cargo test --release
 
 Every surface renders offscreen, so changes can be checked without touching the running session:
 `mist-ui-bin --pane-png spotlight 1920 1080 out.png`, `mist-ui-bin --desk-png dir`,
-`mist-wall-bin --png out.ppm dunes 1920 1080`. `native/mist-comp/tests/run-all.sh` runs the compositor tests
+`mist-wall-bin --png out.ppm dunes 1920 1080` (needs a Wayland display). `native/mist-comp/tests/run-all.sh` runs the compositor tests
 in a nested window. More in [native/README.md](native/README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The pictures on this page come from the same offscreen renders, with demo data: `docs/img/hero.sh`,
-`docs/img/panels.sh`, `docs/img/gifs.sh`.
+`docs/img/panels.sh`, `docs/img/gifs.sh`, `docs/img/wallpapers.sh`.
 
 | Path | What |
 |---|---|

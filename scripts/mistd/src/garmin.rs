@@ -353,6 +353,8 @@ pub fn sync() -> R<J> {
     }
 
     // 9. Coach suggestion (computed in Rust directly)
+    // after midnight today has no samples yet: the last level stored within a day, the one the card shows
+    let last_bb = last_bb.or_else(|| db::last_body_battery(now_ts));
     let plan = compute_coach(tr_score, rec_hours, last_bb, &acts_data, hr_zones);
     snap.workout = Some(db::Workout {
         ts: now_ts,
@@ -476,8 +478,10 @@ fn compute_coach(
             return out("recovery", "Rozruch przedstartowy", &format!("15–20 min truchtu ({}) + 4×20 s przebieżki", hr[1]), &format!("{} za {} {} – świeże nogi", race_name, rd, if rd == 1 { "dzień" } else { "dni" }));
         }
     }
-    if score.map(|s| s < 50).unwrap_or(false) || days_hard < 2.0 {
-        let why = if days_hard >= 2.0 { format!("Gotowość {:?}", score) } else { "Wczoraj/przedwczoraj był mocny trening".to_string() };
+    // the readiness card says "skip the intensity" below 25 (desktop.rs): the plan must not ask for intervals then
+    let drained = body.map(|b| b < 25).unwrap_or(false);
+    if score.map(|s| s < 50).unwrap_or(false) || drained || days_hard < 2.0 {
+        let why = if drained { format!("Body Battery {}", body.unwrap_or(0)) } else if days_hard >= 2.0 { format!("Gotowość {:?}", score) } else { "Wczoraj/przedwczoraj był mocny trening".to_string() };
         return out("recovery", "Bieg regeneracyjny", &format!("30–40 min spokojnie, tętno {}", hr[0]), &why);
     }
     if let Some(rd) = race_days {
@@ -525,6 +529,19 @@ pub fn main(args: &[String]) {
         _ => {
             eprintln!("usage: mistd garmin sync");
             std::process::exit(2);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn low_body_battery_never_gets_intervals() {
+        // whatever race is configured: the readiness card tells to skip the intensity below 25
+        for bb in [5, 20, 24] {
+            let p = compute_coach(Some(77), 0, Some(bb), &[], (100, 120, 140, 165, 185));
+            assert!(!matches!(p.kind.as_str(), "tempo" | "intervals"), "{bb}: {}", p.kind);
         }
     }
 }

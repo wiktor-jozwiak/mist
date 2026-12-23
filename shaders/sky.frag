@@ -26,7 +26,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 env2;           // snow on the ground, fireflies, floating motes, horizon y (0..1)
     vec4 env3;           // halo (sun / moon), misted glass, rain curtains, snowflakes on the glass
     vec4 env4;           // blizzard, glaze (freezing rain), gale, diamond dust (deep frost)   (0..1)
-    vec4 env5;           // how strong the falling rain and snow are drawn (0 none, 0.55 soft, 1 full), -, -, -
+    vec4 env5;           // how strong the falling rain and snow are drawn (0 none, 0.55 soft, 1 full), morning, temperature C, wind km/h
 };
 layout(binding = 1) uniform sampler2D src;
 
@@ -77,6 +77,22 @@ void main() {
     float occ = A.a;
     vec4 acc = vec4(skyC * 0.95, 0.95);
     float open = 1.0 - occ;
+
+    // Twilight: a rose dawn, copper dusk and the blue band below the afterglow.
+    // These are uniform branches; reuse the cloud pass for occlusion.
+    if (s > -12.0 && s < 8.0) {
+        float twilight = smoothstep(-12.0, -4.0, s) * (1.0 - smoothstep(0.0, 8.0, s));
+        float band = abs(uv.y - HOR + 0.10 + s * 0.013);
+        vec3 hue = mix(vec3(1.0, 0.39, 0.12), vec3(1.0, 0.42, 0.57), env5.y);
+        float k = twilight * (1.0 - fog) * (0.25 + 0.75 * open);
+        over(acc, hue, 0.48 * k * (1.0 - smoothstep(0.0, 0.23, band)));
+        over(acc, vec3(0.18, 0.24, 0.54), 0.46 * k * smoothstep(HOR - 0.15, HOR, uv.y));
+        // A narrow solar pillar on still, icy mornings and evenings.
+        if (env5.z < -5.0 && env5.w < 12.0 && snow < 0.1) {
+            float pillar = 1.0 - smoothstep(0.0, 0.026, abs(uv.x - sun.x));
+            glow(acc, vec3(0.85, 0.52, 0.27) * k * pillar * smoothstep(HOR - 0.45, HOR, uv.y));
+        }
+    }
 
     // ------------------------------------------------------------ stars (behind the clouds)
     float starVis = nightK * (1.0 - 0.6 * moonLight) * (1.0 - fx.w) * (1.0 - fog) * open;
@@ -683,6 +699,18 @@ void main() {
             }
             glow(acc, vec3(1.0, 0.90, 0.75) * exp(-abs(ds.x) / 3.5) * exp(-abs(ds.y) / (H * 0.16)) * 0.22 * clearK * smoothstep(25.0, 0.0, s));
         }
+    }
+    // Low drifting layers: wind lifting settled snow, dry dust, or vapour over water.
+    bool drift = env2.x > 0.3 && env5.z < -2.0 && env5.w > 22.0 && snow < 0.1;
+    bool dust = env5.z > 24.0 && env.y < 0.32 && env5.w > 25.0 && !water && rain < 0.1;
+    bool vapour = water && env.y > 0.84 && env5.w < 9.0 && env5.z < 10.0 && rain < 0.1;
+    if ((drift || dust || vapour) && uv.y > HOR - 0.16 && uv.y < HOR + 0.24) {
+        float speed = vapour ? 0.13 : 1.25;
+        float wave = sin(uv.x * 17.0 - t * speed * sign(slant));
+        float height = uv.y - HOR - 0.04 - 0.018 * wave;
+        float veil = 1.0 - smoothstep(0.0, dust ? 0.19 : 0.085, abs(height));
+        vec3 tint = dust ? vec3(0.91, 0.64, 0.36) : vec3(0.77, 0.87, 0.99);
+        over(acc, tint * (0.32 + 0.68 * dayK), veil * (0.24 + 0.09 * wave) * pfx);
     }
     vec2 bs = vec2(size.x, H * life.x);
     vec2 hs0 = bs * 0.5;

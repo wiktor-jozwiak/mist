@@ -506,8 +506,16 @@ mod tests {
     }
 }
 
+/// Outputs were turned off or on: connectors <-> outputs again.
+pub(crate) fn rescan(state: &mut MistComp) {
+    let dh = state.display_handle.clone();
+    scan(state, &dh);
+}
+
 /// Connected connectors <-> outputs.
 fn scan(state: &mut MistComp, dh: &smithay::reexports::wayland_server::DisplayHandle) {
+    let off: Vec<String> = state.off_outputs.iter().map(|o| o.name()).collect();
+    let mut connected: Vec<String> = Vec::new();
     let Some(udev) = state.udev.as_mut() else { return };
     // monitoraddedv2 / monitorremovedv2 for mist-ui's island, sent once the outputs are settled
     let mut events: Vec<(&str, String)> = Vec::new();
@@ -518,6 +526,11 @@ fn scan(state: &mut MistComp, dh: &smithay::reexports::wayland_server::DisplayHa
     for &conn in res.connectors() {
         let Ok(info) = drm.get_connector(conn, false) else { continue };
         if info.state() != connector::State::Connected || info.modes().is_empty() {
+            continue;
+        }
+        connected.push(conn_name(&info));
+        // turned off by the user: as if unplugged
+        if off.contains(&conn_name(&info)) {
             continue;
         }
         // keep the crtc it already drives, else the first free one its encoders allow
@@ -545,6 +558,9 @@ fn scan(state: &mut MistComp, dh: &smithay::reexports::wayland_server::DisplayHa
             dh.remove_global::<MistComp>(s.global);
         }
     }
+
+    // unplugging a turned-off monitor forgets that it was off
+    state.off_outputs.retain(|o| connected.contains(&o.name()));
 
     // new
     let layout = crate::config::outputs(&state.config);

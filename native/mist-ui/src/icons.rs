@@ -47,6 +47,7 @@ pub fn icon(name: &str) -> Option<char> {
         "reload" => 0xf3ae,
         "settings" => 0xeb20,
         "lock" => 0xeae2,
+        "plane" => 0xeb6f,
         "folder" => 0xeaad,
         "file" => 0xeaa4,
         "x" => 0xeb55,
