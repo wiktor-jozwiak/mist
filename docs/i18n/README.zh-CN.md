@@ -46,6 +46,22 @@ Mist 由两个程序组成，各自都能单独使用：
 > Mist 是一个人的日常桌面（Arch / CachyOS、双显示器、NVIDIA）。公开它是因为它能用，而不是因为它已经完成：
 > 你可能需要读一些代码。
 
+## 快速开始
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+在现有桌面的一个窗口里运行整个桌面，关掉窗口即不留痕迹。Arch 软件包与依赖见[安装](#安装)。
+
+## 0.5.0 新内容
+
+- 用 PIN 或验证码进行**蓝牙配对**，Mist Files 支持 **U 盘**。
+- **在设置中更新**：一键安装新版本，可回退。
+- **46 张动态壁纸**，大部分重新绘制：风景、童话、夜景。
+
 ## 一览
 
 ### 桌面
@@ -128,7 +144,7 @@ Mist 取代了通常那一堆独立程序：
 | 蓝牙配对代理 | 在弹窗中用 PIN 或验证码配对（键盘、手机、老式耳机） |
 | U 盘自动挂载工具 | Files 中的 U 盘、SD 卡和硬盘：点击挂载，按钮弹出（暂不支持加密卷） |
 | 手机助手 | KDE Connect：电量、通知、短信、联系人、灵动岛来电（ADB 作为备用） |
-| 手动更新 | 设置 > 更新会安装新版本、校验，失败时回退（0.4.1 之后） |
+| 手动更新 | 设置 > 更新会安装新版本、校验，失败时回退（0.5.0 起） |
 
 界面支持**英语、波兰语、德语、西班牙语和法语**，跟随 `$LANG` 或设置中的选择。每种语言是
 [native/assets/i18n](../../native/assets/i18n) 中的一个 JSON 文件。
@@ -220,7 +236,7 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 每个[发布版本](https://github.com/wiktor-jozwiak/mist/releases)都附带预编译二进制文件。
 
-更新：设置 > 更新，或 `scripts/update.sh install <version>`（0.4.1 之后）。有本地改动的检出不会被改动。
+更新：设置 > 更新，或 `scripts/update.sh install <version>`（0.5.0 起）。有本地改动的检出不会被改动。
 
 <details>
 <summary>依赖</summary>

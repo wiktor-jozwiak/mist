@@ -46,6 +46,22 @@ Das Aussehen lehnt sich bewusst an macOS an; darunter ist es ein Linux-Desktop.
 > Mist ist der tägliche Desktop einer Person (Arch / CachyOS, zwei Monitore, NVIDIA). Es ist öffentlich, weil
 > es funktioniert, nicht weil es fertig ist: Rechne damit, Code zu lesen.
 
+## Schnellstart
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+Der ganze Desktop in einem Fenster auf deinem jetzigen; Fenster zu, und nichts bleibt zurück. Arch-Paket und Abhängigkeiten: [Installation](#installation).
+
+## Neu in 0.5.0
+
+- **Bluetooth-Kopplung** mit PIN oder Code und **USB-Laufwerke** in Mist Files.
+- **Updates aus den Einstellungen**: ein Klick installiert ein neues Release, mit Rückweg.
+- **46 Live-Hintergründe**, die meisten neu gezeichnet: Landschaften, Märchen, Nachtszenen.
+
 ## Rundgang
 
 ### Der Desktop
@@ -133,7 +149,7 @@ Mist ersetzt den üblichen Stapel einzelner Programme:
 | Bluetooth-Agent | Koppeln mit PIN oder Code in einem Dialog (Tastaturen, Telefone, ältere Headsets) |
 | USB-Automounter | USB-Sticks, SD-Karten und Platten in Files: Klick bindet ein, Knopf wirft aus (verschlüsselte noch nicht) |
 | Telefon-Begleiter | KDE Connect: Akku, Benachrichtigungen, SMS, Kontakte, Anrufe in der Island (ADB als Ersatz) |
-| Aktualisieren von Hand | Einstellungen > Updates installiert ein neues Release, prüft es und macht es bei Fehlern rückgängig (nach 0.4.1) |
+| Aktualisieren von Hand | Einstellungen > Updates installiert ein neues Release, prüft es und macht es bei Fehlern rückgängig (ab 0.5.0) |
 
 Die Oberfläche spricht **Deutsch, Englisch, Polnisch, Spanisch und Französisch**, nach `$LANG` oder der Wahl in
 den Einstellungen. Eine Sprache ist eine JSON-Datei in [native/assets/i18n](../../native/assets/i18n).
@@ -234,7 +250,7 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 Fertige Binärdateien hängen an jedem [Release](https://github.com/wiktor-jozwiak/mist/releases).
 
-Aktualisieren: Einstellungen > Updates oder `scripts/update.sh install <version>` (nach 0.4.1). Ein Checkout mit lokalen Änderungen wird nie angefasst.
+Aktualisieren: Einstellungen > Updates oder `scripts/update.sh install <version>` (ab 0.5.0). Ein Checkout mit lokalen Änderungen wird nie angefasst.
 
 <details>
 <summary>Abhängigkeiten</summary>

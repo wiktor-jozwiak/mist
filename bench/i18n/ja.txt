@@ -129,7 +129,7 @@ Arch：[packaging/arch/PKGBUILD](../../packaging/arch/PKGBUILD) が `mist-shell-
 @@get_rel
 ビルド済みバイナリは各[リリース](https://github.com/wiktor-jozwiak/mist/releases)に添付されています。
 
-更新：設定 > アップデート、または `scripts/update.sh install <version>`（0.4.1 より後）。ローカル変更のあるチェックアウトには触れません。
+更新：設定 > アップデート、または `scripts/update.sh install <version>`（0.5.0 以降）。ローカル変更のあるチェックアウトには触れません。
 @@deps
 依存関係
 @@deps_p
@@ -268,8 +268,18 @@ Mist は、ばらばらのプログラム一式を置き換えます：
 | Bluetooth エージェント | PIN やコードをダイアログで扱うペアリング（キーボード、スマホ、古いヘッドセット） |
 | USB 自動マウント | USB メモリ、SD カード、ディスクを Files で：クリックでマウント、ボタンで取り出し（暗号化は未対応） |
 | スマホ連携アプリ | KDE Connect：電池、通知、SMS、連絡先、アイランドでの通話（通話は ADB も可） |
-| 手作業の更新 | 設定 > アップデートが新版を導入して検証し、失敗したら戻します（0.4.1 より後） |
+| 手作業の更新 | 設定 > アップデートが新版を導入して検証し、失敗したら戻します（0.5.0 以降） |
 @@h_community
 コミュニティ
 @@community
 質問、不具合、アイデア、デスクトップの画像は [Mist の Discord サポートサーバー](https://discord.gg/KcJAmm2mjm)へ。
+@@h_quick
+クイックスタート
+@@quick
+今のデスクトップ上のウィンドウで丸ごと試せます。閉じれば何も残りません。Arch パッケージと依存関係は[インストール](#{{a_install}})へ。
+@@h_new
+0.5.0 の新機能
+@@new_b
+- PIN やコードでの **Bluetooth ペアリング**と、Mist Files の **USB ドライブ**。
+- **設定からアップデート**：ワンクリックで新版を導入、元に戻すことも可能。
+- **46 のライブ壁紙**、大半を描き直し：風景、おとぎ話、夜景。

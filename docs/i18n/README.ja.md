@@ -46,6 +46,22 @@ Mist はふたつのプログラムで、どちらも単独で使えます：
 > Mist はひとりの日常のデスクトップです（Arch / CachyOS、デュアルモニター、NVIDIA）。完成したからではなく、
 > 動くから公開しています。コードを読む覚悟をしてください。
 
+## クイックスタート
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+今のデスクトップ上のウィンドウで丸ごと試せます。閉じれば何も残りません。Arch パッケージと依存関係は[インストール](#インストール)へ。
+
+## 0.5.0 の新機能
+
+- PIN やコードでの **Bluetooth ペアリング**と、Mist Files の **USB ドライブ**。
+- **設定からアップデート**：ワンクリックで新版を導入、元に戻すことも可能。
+- **46 のライブ壁紙**、大半を描き直し：風景、おとぎ話、夜景。
+
 ## ツアー
 
 ### デスクトップ
@@ -131,7 +147,7 @@ Mist は、ばらばらのプログラム一式を置き換えます：
 | Bluetooth エージェント | PIN やコードをダイアログで扱うペアリング（キーボード、スマホ、古いヘッドセット） |
 | USB 自動マウント | USB メモリ、SD カード、ディスクを Files で：クリックでマウント、ボタンで取り出し（暗号化は未対応） |
 | スマホ連携アプリ | KDE Connect：電池、通知、SMS、連絡先、アイランドでの通話（通話は ADB も可） |
-| 手作業の更新 | 設定 > アップデートが新版を導入して検証し、失敗したら戻します（0.4.1 より後） |
+| 手作業の更新 | 設定 > アップデートが新版を導入して検証し、失敗したら戻します（0.5.0 以降） |
 
 UI は**英語、ポーランド語、ドイツ語、スペイン語、フランス語**に対応し、`$LANG` か設定での選択に従います。
 言語は [native/assets/i18n](../../native/assets/i18n) の JSON ファイルひとつです。
@@ -230,7 +246,7 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 ビルド済みバイナリは各[リリース](https://github.com/wiktor-jozwiak/mist/releases)に添付されています。
 
-更新：設定 > アップデート、または `scripts/update.sh install <version>`（0.4.1 より後）。ローカル変更のあるチェックアウトには触れません。
+更新：設定 > アップデート、または `scripts/update.sh install <version>`（0.5.0 以降）。ローカル変更のあるチェックアウトには触れません。
 
 <details>
 <summary>依存関係</summary>

@@ -46,6 +46,22 @@ The look borrows from macOS on purpose; everything under it is a Linux desktop.
 > Mist is one person's daily desktop (Arch / CachyOS, two monitors, NVIDIA). It is shared because it works,
 > not because it is finished: expect to read some code.
 
+## Quick start
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+The whole desktop in a window on the one you use now; close it and nothing stays behind. Arch package and dependencies: [Install](#install).
+
+## New in 0.5.0
+
+- **Bluetooth pairing** with a PIN or a code, and **USB drives** in Mist Files.
+- **Updates from Settings**: one click installs a new release, with rollback.
+- **46 live wallpapers**, most of them redrawn: landscapes, fairy tales, night scenes.
+
 ## Tour
 
 ### The desktop
@@ -134,7 +150,7 @@ Mist replaces the usual pile of separate programs:
 | a Bluetooth agent | pairing with a PIN or a code, asked in a sheet (keyboards, phones, older headsets) |
 | a USB automounter | USB sticks, SD cards and disks in Files: click to mount, button to eject (encrypted volumes not yet) |
 | a phone companion | KDE Connect: battery, notifications, texts, contacts, calls in the island (ADB fallback for calls) |
-| updating by hand | Settings > Updates installs a new release, verifies it and rolls back if it fails (after 0.4.1) |
+| updating by hand | Settings > Updates installs a new release, verifies it and rolls back if it fails (from 0.5.0) |
 
 The interface is in **English, Polski, Deutsch, Español and Français**, following `$LANG` or the choice in
 Settings. A language is one JSON file in [native/assets/i18n](native/assets/i18n).
@@ -233,7 +249,7 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 Prebuilt binaries are attached to every [release](https://github.com/wiktor-jozwiak/mist/releases).
 
-Updating: Settings > Updates, or `scripts/update.sh install <version>` (after 0.4.1). A checkout with local
+Updating: Settings > Updates, or `scripts/update.sh install <version>` (from 0.5.0). A checkout with local
 changes is never touched.
 
 <details>

@@ -33,6 +33,20 @@
 > [!NOTE]
 {{note}}
 
+## {{h_quick}}
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+{{quick}}
+
+## {{h_new}}
+
+{{new_b}}
+
 ## {{h_tour}}
 
 ### {{h_t_desk}}

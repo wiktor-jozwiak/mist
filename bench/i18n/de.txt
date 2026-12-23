@@ -131,7 +131,7 @@ Arch: [packaging/arch/PKGBUILD](../../packaging/arch/PKGBUILD) baut `mist-shell-
 @@get_rel
 Fertige Binärdateien hängen an jedem [Release](https://github.com/wiktor-jozwiak/mist/releases).
 
-Aktualisieren: Einstellungen > Updates oder `scripts/update.sh install <version>` (nach 0.4.1). Ein Checkout mit lokalen Änderungen wird nie angefasst.
+Aktualisieren: Einstellungen > Updates oder `scripts/update.sh install <version>` (ab 0.5.0). Ein Checkout mit lokalen Änderungen wird nie angefasst.
 @@deps
 Abhängigkeiten
 @@deps_p
@@ -273,8 +273,18 @@ Mist ersetzt den üblichen Stapel einzelner Programme:
 | Bluetooth-Agent | Koppeln mit PIN oder Code in einem Dialog (Tastaturen, Telefone, ältere Headsets) |
 | USB-Automounter | USB-Sticks, SD-Karten und Platten in Files: Klick bindet ein, Knopf wirft aus (verschlüsselte noch nicht) |
 | Telefon-Begleiter | KDE Connect: Akku, Benachrichtigungen, SMS, Kontakte, Anrufe in der Island (ADB als Ersatz) |
-| Aktualisieren von Hand | Einstellungen > Updates installiert ein neues Release, prüft es und macht es bei Fehlern rückgängig (nach 0.4.1) |
+| Aktualisieren von Hand | Einstellungen > Updates installiert ein neues Release, prüft es und macht es bei Fehlern rückgängig (ab 0.5.0) |
 @@h_community
 Community
 @@community
 Fragen, Fehlerberichte, Ideen oder Bilder deines Setups: komm auf den [Mist-Support-Server bei Discord](https://discord.gg/KcJAmm2mjm).
+@@h_quick
+Schnellstart
+@@quick
+Der ganze Desktop in einem Fenster auf deinem jetzigen; Fenster zu, und nichts bleibt zurück. Arch-Paket und Abhängigkeiten: [Installation](#{{a_install}}).
+@@h_new
+Neu in 0.5.0
+@@new_b
+- **Bluetooth-Kopplung** mit PIN oder Code und **USB-Laufwerke** in Mist Files.
+- **Updates aus den Einstellungen**: ein Klick installiert ein neues Release, mit Rückweg.
+- **46 Live-Hintergründe**, die meisten neu gezeichnet: Landschaften, Märchen, Nachtszenen.

@@ -132,7 +132,7 @@ En cualquier otro sistema, desde un clon. El primer script compila `mistd` (los 
 @@get_rel
 Cada [versión](https://github.com/wiktor-jozwiak/mist/releases) incluye binarios ya compilados.
 
-Actualizar: Ajustes > Actualizaciones o `scripts/update.sh install <versión>` (después de 0.4.1). Un checkout con cambios locales no se toca nunca.
+Actualizar: Ajustes > Actualizaciones o `scripts/update.sh install <versión>` (desde 0.5.0). Un checkout con cambios locales no se toca nunca.
 @@deps
 Dependencias
 @@deps_p
@@ -275,8 +275,18 @@ Mist sustituye el montón habitual de programas sueltos:
 | un agente de Bluetooth | emparejamiento con PIN o código en un diálogo (teclados, teléfonos, auriculares antiguos) |
 | un montador automático de USB | memorias USB, tarjetas SD y discos en Files: clic para montar, botón para expulsar (cifrados aún no) |
 | una aplicación para el teléfono | KDE Connect: batería, notificaciones, SMS, contactos, llamadas en la isla (ADB como alternativa) |
-| actualizar a mano | Ajustes > Actualizaciones instala una versión nueva, la verifica y la revierte si falla (después de 0.4.1) |
+| actualizar a mano | Ajustes > Actualizaciones instala una versión nueva, la verifica y la revierte si falla (desde 0.5.0) |
 @@h_community
 Comunidad
 @@community
 Preguntas, errores, ideas o capturas de tu escritorio: entra en el [servidor de soporte de Mist en Discord](https://discord.gg/KcJAmm2mjm).
+@@h_quick
+Inicio rápido
+@@quick
+Todo el escritorio en una ventana sobre el que ya usas; ciérrala y no queda nada. Paquete de Arch y dependencias: [Instalación](#{{a_install}}).
+@@h_new
+Novedades de 0.5.0
+@@new_b
+- **Emparejamiento Bluetooth** con PIN o código y **unidades USB** en Mist Files.
+- **Actualizaciones desde Ajustes**: un clic instala una versión nueva, con vuelta atrás.
+- **46 fondos animados**, casi todos redibujados: paisajes, cuentos, escenas nocturnas.

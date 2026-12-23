@@ -46,6 +46,22 @@ El aspecto se inspira en macOS a propósito; por debajo es un escritorio Linux.
 > Mist es el escritorio diario de una persona (Arch / CachyOS, dos monitores, NVIDIA). Se comparte porque
 > funciona, no porque esté terminado: cuenta con leer algo de código.
 
+## Inicio rápido
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+Todo el escritorio en una ventana sobre el que ya usas; ciérrala y no queda nada. Paquete de Arch y dependencias: [Instalación](#instalación).
+
+## Novedades de 0.5.0
+
+- **Emparejamiento Bluetooth** con PIN o código y **unidades USB** en Mist Files.
+- **Actualizaciones desde Ajustes**: un clic instala una versión nueva, con vuelta atrás.
+- **46 fondos animados**, casi todos redibujados: paisajes, cuentos, escenas nocturnas.
+
 ## Recorrido
 
 ### El escritorio
@@ -134,7 +150,7 @@ Mist sustituye el montón habitual de programas sueltos:
 | un agente de Bluetooth | emparejamiento con PIN o código en un diálogo (teclados, teléfonos, auriculares antiguos) |
 | un montador automático de USB | memorias USB, tarjetas SD y discos en Files: clic para montar, botón para expulsar (cifrados aún no) |
 | una aplicación para el teléfono | KDE Connect: batería, notificaciones, SMS, contactos, llamadas en la isla (ADB como alternativa) |
-| actualizar a mano | Ajustes > Actualizaciones instala una versión nueva, la verifica y la revierte si falla (después de 0.4.1) |
+| actualizar a mano | Ajustes > Actualizaciones instala una versión nueva, la verifica y la revierte si falla (desde 0.5.0) |
 
 La interfaz está en **español, inglés, polaco, alemán y francés**, según `$LANG` o lo elegido en Ajustes. Un
 idioma es un archivo JSON en [native/assets/i18n](../../native/assets/i18n).
@@ -236,7 +252,7 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 Cada [versión](https://github.com/wiktor-jozwiak/mist/releases) incluye binarios ya compilados.
 
-Actualizar: Ajustes > Actualizaciones o `scripts/update.sh install <versión>` (después de 0.4.1). Un checkout con cambios locales no se toca nunca.
+Actualizar: Ajustes > Actualizaciones o `scripts/update.sh install <versión>` (desde 0.5.0). Un checkout con cambios locales no se toca nunca.
 
 <details>
 <summary>Dependencias</summary>

@@ -46,6 +46,22 @@ Wygląd celowo pożycza od macOS; pod spodem to zwykły linuksowy pulpit.
 > Mist to codzienny pulpit jednej osoby (Arch / CachyOS, dwa monitory, NVIDIA). Jest publiczny, bo działa,
 > a nie dlatego, że jest skończony: licz się z czytaniem kodu.
 
+## Szybki start
+
+```bash
+git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
+~/src/mist/scripts/mistd/install.sh && ~/src/mist/native/install.sh
+mist-try
+```
+
+Cały pulpit w oknie na tym, którego używasz; zamknij okno i nic nie zostaje. Paczka Arch i zależności: [Instalacja](#instalacja).
+
+## Nowości w 0.5.0
+
+- **Parowanie Bluetooth** z PIN-em albo kodem i **dyski USB** w Mist Files.
+- **Aktualizacje z Ustawień**: jedno kliknięcie instaluje nowe wydanie, z możliwością cofnięcia.
+- **46 żywych tapet**, większość narysowana od nowa: pejzaże, bajki, sceny nocne.
+
 ## Przegląd
 
 ### Pulpit
@@ -132,7 +148,7 @@ Mist zastępuje zwykły stos osobnych programów:
 | agenta Bluetooth | parowanie z PIN-em albo kodem w osobnym oknie (klawiatury, telefony, starsze słuchawki) |
 | automontowania USB | pendrive'y, karty SD i dyski w Plikach: klik montuje, przycisk wysuwa (zaszyfrowane jeszcze nie) |
 | aplikacji do telefonu | KDE Connect: bateria, powiadomienia, SMS-y, kontakty, połączenia w wyspie (ADB jako zapas) |
-| ręcznych aktualizacji | Ustawienia > Aktualizacje instalują nowe wydanie, sprawdzają je i cofają, gdy się nie uda (po 0.4.1) |
+| ręcznych aktualizacji | Ustawienia > Aktualizacje instalują nowe wydanie, sprawdzają je i cofają, gdy się nie uda (od 0.5.0) |
 
 Interfejs jest po **polsku, angielsku, niemiecku, hiszpańsku i francusku**, zgodnie z `$LANG` albo wyborem
 w Ustawieniach. Język to jeden plik JSON w [native/assets/i18n](../../native/assets/i18n).
@@ -233,7 +249,7 @@ git clone https://github.com/wiktor-jozwiak/mist ~/src/mist
 
 Gotowe binarki są dołączone do każdego [wydania](https://github.com/wiktor-jozwiak/mist/releases).
 
-Aktualizacja: Ustawienia > Aktualizacje albo `scripts/update.sh install <wersja>` (po 0.4.1). Klon z lokalnymi zmianami nigdy nie jest ruszany.
+Aktualizacja: Ustawienia > Aktualizacje albo `scripts/update.sh install <wersja>` (od 0.5.0). Klon z lokalnymi zmianami nigdy nie jest ruszany.
 
 <details>
 <summary>Zależności</summary>
