@@ -147,7 +147,8 @@ fn main() {
             if paint && std::time::Instant::now() >= from {
                 use std::os::unix::fs::FileExt;
                 n += 1;
-                let c = [[0x20, 0x40, 0xf0, 0], [0xf0, 0xe0, 0x30, 0], [0x30, 0xd0, 0x40, 0], [0xe0, 0x20, 0x90, 0]][n as usize % 4];
+                // a short cycle would alias: two grabs a whole number of cycles apart look like a still window
+                let c = [n as u8, (n as u8).wrapping_mul(83), (n as u8).wrapping_mul(151), 0];
                 let row: Vec<u8> = c.iter().copied().cycle().take(dw as usize * 4).collect();
                 for y in dy..dy + dh {
                     f.write_at(&row, ((y * w + dx) * 4) as u64).unwrap();
