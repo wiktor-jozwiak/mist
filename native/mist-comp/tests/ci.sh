@@ -221,7 +221,13 @@ if command -v wlr-randr >/dev/null; then
     R --output HDMI-A-1 --pos 1300,0 --scale 1.25
     check "output-management: position and scale applied" "J j/monitors | tr -d ' ' | grep -q '\"scale\":1.25' && R | grep -q 'Position: 1300,0'"
     R --output HDMI-A-1 --pos 1280,0 --scale 1
-    check "output-management: turning an output off is refused" "! R --output HDMI-A-1 --off"
+    # an output turned off stays listed (disabled) so it can be turned on again; the last one stays on
+    enabled() { R | sed -n "/^$1 /,/Enabled:/p" | grep -q "Enabled: $2"; }
+    R --output HDMI-A-1 --off
+    check "output-management: an output turns off" "enabled HDMI-A-1 no && ! J j/monitors | grep -q HDMI-A-1"
+    check "output-management: the last output stays on" "! R --output DP-3 --off"
+    R --output HDMI-A-1 --on --pos 1280,0
+    check "output-management: and on again" "enabled HDMI-A-1 yes && J j/monitors | grep -q HDMI-A-1"
 fi
 
 # ------------------------------------------------------------------ workspaces

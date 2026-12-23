@@ -18,7 +18,7 @@
 
 <br>
 
-<img src="docs/img/desktop-en.webp" alt="The Mist desktop: top bar, clock, weather, readiness and running cards, dock over a live ocean wallpaper" width="100%">
+<img src="docs/img/desktop-en.webp" alt="The Mist desktop: top bar, clock, weather, readiness and running cards, dock over a live wallpaper of the Earth from orbit" width="100%">
 
 <table>
   <tr>

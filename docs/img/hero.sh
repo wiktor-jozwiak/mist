@@ -30,7 +30,7 @@ for t in @start @trash mist-files firefox kitty spotify mist-player mist-setting
 done
 
 # twice the size, then down: smooth also where software GL draws the scene at half size
-HOME=$w/home mist-wall-bin --png "$w/wall2.ppm" ocean 3840 2160 >/dev/null 2>&1
+HOME=$w/home mist-wall-bin --png "$w/wall2.ppm" earth 3840 2160 >/dev/null 2>&1
 magick "$w/wall2.ppm" -resize 1920x1080 "$w/wall.ppm"
 HOME=$w/home mist-wall-bin --png "$w/sky.ppm" sky 546 310 >/dev/null 2>&1
 HOME=$w/home mist-ui-bin --desk-png "$w/desk" >/dev/null 2>&1
