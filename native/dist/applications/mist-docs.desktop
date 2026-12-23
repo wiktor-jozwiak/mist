@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Documents
+Name[pl]=Dokumenty
+Name[de]=Dokumente
+Name[es]=Documentos
+Name[fr]=Documents
+Comment=Read PDF files
+Comment[pl]=Czytaj pliki PDF
+Comment[de]=PDF-Dateien lesen
+Comment[es]=Leer archivos PDF
+Comment[fr]=Lire des fichiers PDF
+Exec=mist-ui-bin view docs %F
+Icon=mist-docs
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=mist-docs

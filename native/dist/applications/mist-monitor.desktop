@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=System Monitor
+Name[pl]=Monitor systemu
+Name[de]=Systemmonitor
+Name[es]=Monitor del sistema
+Name[fr]=Moniteur système
+Comment=Processes, CPU and memory
+Comment[pl]=Procesy, procesor i pamięć
+Comment[de]=Prozesse, Prozessor und Speicher
+Comment[es]=Procesos, CPU y memoria
+Comment[fr]=Processus, processeur et mémoire
+Exec=mist-ui-bin monitor
+Icon=mist-monitor
+Terminal=false
+Categories=System;Monitor;
+StartupWMClass=mist-monitor

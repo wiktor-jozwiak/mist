@@ -15,13 +15,12 @@ case "${LANG:-}" in
     *) word="Screenshot" at="at" ;;
 esac
 out_file="$dir/$word ${ts%%_*} $at ${ts#*_}.png"
-name="swash-${ts}.png"
 
 if [ "$1" = "full" ]; then
     out=$(hyprctl monitors -j | jq -r '.[] | select(.focused) | .name')
     grim -o "$out" "$out_file" || exit 1
     wl-copy --type image/png < "$out_file"
-    swash "$out_file" --name "$name" >/dev/null 2>&1 &
+    mist-ui-bin view markup "$out_file" >/dev/null 2>&1 &
     exit 0
 fi
 
@@ -76,5 +75,5 @@ fi
 # 5. Natychmiastowe wrzucenie do schowka Wayland (Ctrl+V zadziała od razu)
 wl-copy --type image/png < "$out_file"
 
-# 6. Otwarcie edytora Swash w tle
-swash "$out_file" --name "$name" >/dev/null 2>&1 &
+# 6. Otwarcie edytora Mist w tle
+mist-ui-bin view markup "$out_file" >/dev/null 2>&1 &

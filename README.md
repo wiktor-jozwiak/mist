@@ -147,6 +147,11 @@ Mist replaces the usual pile of separate programs:
 |---|---|
 | a notification daemon, polkit agent, locker, idle daemon | all four in the shell |
 | a file manager, video player, settings app | Mist Files, Mist Player, Settings |
+| an image viewer, PDF reader, screenshot editor | Mist Photos, Documents (needs poppler), Markup |
+| a calculator, a system monitor | Mist Calculator, System Monitor |
+| a text editor, clock and alarms, disk analyser | Mist Notes, Clock, Disk Usage |
+| a voice recorder, a webcam app | Mist Recorder, Mirror |
+| `pavucontrol` for ports and device profiles | the sound page of the control centre |
 | a Bluetooth agent | pairing with a PIN or a code, asked in a sheet (keyboards, phones, older headsets) |
 | a USB automounter | USB sticks, SD cards and disks in Files: click to mount, button to eject (encrypted volumes not yet) |
 | a phone companion | KDE Connect: battery, notifications, texts, contacts, calls in the island (ADB fallback for calls) |

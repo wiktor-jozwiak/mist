@@ -175,8 +175,9 @@ impl Server {
         let mut n = Note {
             id,
             app: app_name.clone(),
-            summary: cap(summary, 400),
-            body: cap(body, 4000),
+            // Mist's own notifications (timers, the driver warning from mistd) are written in Polish: other apps' stay as sent
+            summary: cap(if app_name == "Mist" { crate::i18n::tr(&summary).into_owned() } else { summary }, 400),
+            body: cap(if app_name == "Mist" { crate::i18n::tr(&body).into_owned() } else { body }, 4000),
             urgency: hint_int(&hints, "urgency").unwrap_or(1).clamp(0, 2) as u8,
             entry: hint_str(&hints, "desktop-entry"),
             value: hint_int(&hints, "value").map(|v| v as i32).unwrap_or(-1),

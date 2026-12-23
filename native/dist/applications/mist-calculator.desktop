@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Name[pl]=Kalkulator
+Name[de]=Rechner
+Name[es]=Calculadora
+Name[fr]=Calculatrice
+Comment=Calculate
+Comment[pl]=Licz
+Comment[de]=Rechnen
+Comment[es]=Calcular
+Comment[fr]=Calculer
+Exec=mist-ui-bin calculator
+Icon=mist-calculator
+Terminal=false
+Categories=Utility;Calculator;
+StartupWMClass=mist-calculator

@@ -857,7 +857,9 @@ impl PhonePanel {
                 for (i, m) in msgs.iter().enumerate() {
                     let date = m["date"].as_i64().unwrap_or(0);
                     let stamp = i == 0 || date - msgs[i - 1]["date"].as_i64().unwrap_or(0) > 3_600_000;
-                    let body = format!("{}{}", s(m, "body"), if m["att"].as_i64().unwrap_or(0) > 0 { if s(m, "body").is_empty() { "📎 załącznik" } else { "\n📎 załącznik" } } else { "" });
+                    // translated here: inside a longer text the word would not be found
+                    let att = if m["att"].as_i64().unwrap_or(0) > 0 { format!("{}📎 {}", if s(m, "body").is_empty() { "" } else { "\n" }, crate::i18n::tr("załącznik")) } else { String::new() };
+                    let body = format!("{}{att}", s(m, "body"));
                     let lines = crate::gfx::wrap(t, &body, &ms, bw_max - 26.0, 60);
                     let h = lines.len() as f32 * 17.0 + 16.0 + if stamp { 18.0 } else { 0.0 };
                     let st_txt = stamp.then(|| {

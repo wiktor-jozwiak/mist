@@ -1,6 +1,6 @@
 // Screenshots like macOS Cmd+Shift+5 (was Shot.qml): a toolbar at the bottom (whole screen / window /
 // selection, delay, clipboard, Capture), then a floating thumbnail bottom-right for 6 s (thumb.rs side in
-// app.rs): click edits it in Swash, the folder button opens the folder. The capture itself:
+// app.rs): click edits it in Mist Markup (viewer.rs), the folder button opens the folder. The capture itself:
 // scripts/shot.sh (grim + slurp). IPC: shot toolbar | screen | window | region.
 use crate::gfx::{Canvas, Rgba};
 use crate::pane::*;
@@ -368,7 +368,7 @@ impl Thumb {
         let p = self.ptr;
         let dir = self.path.rsplit_once('/').map(|d| d.0.to_string()).unwrap_or_default();
         if inside(p, (x + 8.0, y + 8.0, w - 16.0, self.img_h)) || inside(p, (x + 10.0, by, 30.0, 30.0)) {
-            return Some(vec!["swash".into(), self.path.clone()]);
+            return Some(vec![crate::sysset::backend::bin(), "view".into(), "markup".into(), self.path.clone()]);
         }
         if inside(p, (x + 46.0, by, 30.0, 30.0)) {
             return Some(vec!["xdg-open".into(), dir]);

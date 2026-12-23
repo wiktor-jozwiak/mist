@@ -4,7 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Added
+- Mist Photos: pictures with zoom, rotate and the folder's other pictures; drop a file on the window.
+- Mist Documents: PDF files, page by page (needs `poppler`).
+- Mist Markup: arrows, frames, pen, text, blur, cover and crop; the original is never overwritten. The screenshot
+  thumbnail opens it (before: Swash).
+- Mist Calculator and Mist System Monitor (processes, CPU and memory; reads `/proc` only while open).
+- Control centre > Sound: output and input ports, and device profiles.
+- Mist Notes (plain text; notes in `~/Dokumenty/Notatki` save themselves), Mist Clock (world clock, stopwatch,
+  timer and alarms as systemd user timers), Mist Disk Usage, Mist Recorder (WAV, needs `parec`) and Mist Mirror
+  (camera and photo, needs `ffmpeg`).
+- Icons and launchers for all these apps.
+
+### Fixed
+- Pictures from a phone are turned as the camera held them (EXIF); GIF and BMP files open.
+
 ### Changed
+- The `pavucontrol` button of the sound page is gone.
 - New icons for Mist Files, Mist Player and Settings: one navy tile, one blue material in two layers and one warm
   accent (`native/assets/icons/make.py`).
 

@@ -456,7 +456,7 @@ impl Logic for Share {
     fn tick(&mut self, _cx: &mut Cx) {}
     fn message(&mut self, _args: Vec<String>, cx: &mut Cx) {
         if self.win.is_none() {
-            cx.new_window("Udostępnianie ekranu", W0, H0, (560, 420));
+            cx.new_window(&crate::i18n::tr("Udostępnianie ekranu"), W0, H0, (560, 420));
         }
     }
     fn async_msg(&mut self, m: Box<dyn Any + Send>, cx: &mut Cx) {

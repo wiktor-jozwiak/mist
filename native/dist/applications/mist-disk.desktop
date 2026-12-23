@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Disk Usage
+Name[pl]=Analiza dysku
+Name[de]=Speicherbelegung
+Name[es]=Uso del disco
+Name[fr]=Analyse du disque
+Comment=See what takes the space
+Comment[pl]=Zobacz, co zajmuje miejsce
+Comment[de]=Sehen, was Platz belegt
+Comment[es]=Ver qué ocupa espacio
+Comment[fr]=Voir ce qui prend de la place
+Exec=mist-ui-bin disk %F
+Icon=mist-disk
+Terminal=false
+Categories=Utility;Filesystem;
+StartupWMClass=mist-disk

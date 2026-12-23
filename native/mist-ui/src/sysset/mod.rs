@@ -1156,7 +1156,7 @@ impl Logic for Settings {
         let p = args.first().and_then(|a| Page::from_id(a));
         if self.win.is_none() {
             self.want = p;
-            cx.new_window("Ustawienia", W0, H0, (720, 520));
+            cx.new_window(&crate::i18n::tr("Ustawienia"), W0, H0, (720, 520));
             return;
         }
         if let Some(p) = p {

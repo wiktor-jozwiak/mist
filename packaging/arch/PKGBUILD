@@ -20,6 +20,8 @@ optdepends=('hyprland: run the shell on Hyprland instead of mist-comp'
             'android-tools: phone screen, calls and more over ADB'
             'scrcpy: phone screen on the PC'
             'mpv: Mist Player (libmpv)'
+            'poppler: PDF files in Mist Documents'
+            'ffmpeg: Mist Mirror (camera)'
             'docker: Garmin cards (see docs/guides/garmin.md)'
             'xdg-desktop-portal-hyprland: screen sharing and screenshots in the Mist session'
             'xorg-xwayland: X11 apps in the Mist session')

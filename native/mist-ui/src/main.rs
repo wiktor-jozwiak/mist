@@ -63,6 +63,16 @@ mod start;
 mod snap;
 mod wallpapers;
 mod wxcard;
+mod viewer;
+mod calculator;
+mod sysmon;
+mod chrome;
+mod mini;
+mod notes;
+mod clock;
+mod diskuse;
+mod recorder;
+mod mirror;
 mod wincap;
 mod devtools;
 mod winpick;
@@ -143,6 +153,27 @@ fn main() {
             let _ = std::fs::rename(&tmp, &p);
         }
         std::process::exit(ipc::call(&["mist".into(), "toggle".into(), "wallpaper".into()]));
+    }
+    // `view [photos|docs|markup] [file...]`: Mist Photos, Documents and Markup
+    if args.get(1).map(|s| s.as_str()) == Some("view") {
+        std::process::exit(viewer::run(&args[2..]));
+    }
+    if args.get(1).map(|s| s.as_str()) == Some("calculator") {
+        std::process::exit(calculator::run(&args[2..]));
+    }
+    let small: Option<fn(&[String]) -> i32> = match args.get(1).map(|s| s.as_str()) {
+        Some("notes") => Some(notes::run),
+        Some("clock") => Some(clock::run),
+        Some("disk") => Some(diskuse::run),
+        Some("recorder") => Some(recorder::run),
+        Some("mirror") => Some(mirror::run),
+        _ => None,
+    };
+    if let Some(run) = small {
+        std::process::exit(run(&args[2..]));
+    }
+    if args.get(1).map(|s| s.as_str()) == Some("monitor") {
+        std::process::exit(sysmon::run(&args[2..]));
     }
     if args.get(1).map(|s| s.as_str()) == Some("player") {
         std::process::exit(player::run(&args[2..]));

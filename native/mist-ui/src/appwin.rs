@@ -112,6 +112,8 @@ pub enum Cmd {
     Move(WinId),
     Minimize(WinId),
     Maximize(WinId),
+    // a floating window changes its own size (a tiled or maximized one keeps the compositor's)
+    Resize(WinId, u32, u32),
     Fullscreen(WinId, bool),
     HideCursor(bool),
     IdleInhibit(WinId, bool),
@@ -487,7 +489,8 @@ impl Rt {
             match c {
                 Cmd::NewWindow { title, w, h, min, token } => {
                     let surface = self.compositor.create_surface(&self.qh);
-                    let window = self.xdg.create_window(surface, WindowDecorations::RequestClient, &self.qh);
+                    // every appwin window draws its own title bar: without the decoration protocol no compositor adds one
+                    let window = self.xdg.create_window(surface, WindowDecorations::None, &self.qh);
                     window.set_title(title);
                     window.set_app_id(self.logic.app_id().to_string());
                     // min size only after the first configure (Hyprland opens a floating window at its min size)
@@ -541,6 +544,13 @@ impl Rt {
                             w.window.unset_maximized();
                         } else {
                             w.window.set_maximized();
+                        }
+                    }
+                }
+                Cmd::Resize(id, width, height) => {
+                    if let Some(w) = self.win(id) {
+                        if !w.square {
+                            (w.w, w.h, w.dirty) = (width, height, true);
                         }
                     }
                 }

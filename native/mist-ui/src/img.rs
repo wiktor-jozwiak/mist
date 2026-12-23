@@ -28,6 +28,7 @@ pub fn read_regular(path: &str, max: u64) -> Option<Vec<u8>> {
 }
 
 pub fn decode_file(path: &str, max: u32) -> Option<Pixmap> {
+    use image::ImageDecoder;
     if path.ends_with(".svg") {
         return crate::apps::decode(path, max).and_then(|i| Pixmap::from_vec(i.rgba, tiny_skia::IntSize::from_wh(i.w, i.h)?));
     }
@@ -39,7 +40,14 @@ pub fn decode_file(path: &str, max: u32) -> Option<Pixmap> {
     lim.max_image_height = Some(8192);
     lim.max_alloc = Some(300 << 20);
     r.limits(lim);
-    let im = r.decode().ok()?;
+    let mut dec = r.into_decoder().ok()?;
+    if dec.total_bytes() > 300 << 20 {
+        return None;
+    }
+    // a phone stores the camera's turn as a note beside the pixels
+    let turn = dec.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut im = image::DynamicImage::from_decoder(dec).ok()?;
+    im.apply_orientation(turn);
     // sourceSize: decode at most `max` px on the long side
     let im = if im.width().max(im.height()) > max { im.thumbnail(max, max) } else { im };
     let rgba = im.to_rgba8();
