@@ -1,158 +1,138 @@
 #!/usr/bin/env python3
 """The app icons of Mist's own apps (Files, Player, Settings), written as SVG.
    native/assets/icons/make.py            -> hicolor/scalable/apps/mist-*.svg next to this file
-One family: the macOS icon grid (a squircle of 824 px on a 1024 canvas, a soft shadow under it), Mist's dusk
-colours, a lit glass rim and one plain symbol each. No text and no filters beyond a drop shadow, so the
-files render the same in resvg (the dock's tiles), librsvg and Qt."""
+One family: the macOS icon grid (a squircle of 824 px on a 1024 canvas, a soft shadow under it), one navy tile,
+one blue material in two layers and one warm accent. No text and no filters beyond a drop shadow, so the files
+render the same in resvg (the dock's tiles), librsvg and Qt."""
 import math
 from pathlib import Path
 
 OUT = Path(__file__).parent / "hicolor/scalable/apps"
-C, R = 512.0, 412.0  # centre, half the squircle's side
 
 
-def squircle(cx=C, cy=C, r=R, n=5.0, steps=192):
+def squircle(c=512.0, r=412.0, n=5.0, steps=192):
     # superellipse |x|^n + |y|^n = r^n: the iOS / macOS tile outline
     pts = []
     for i in range(steps):
         t = 2 * math.pi * i / steps
-        c, s = math.cos(t), math.sin(t)
-        x = cx + r * math.copysign(abs(c) ** (2 / n), c)
-        y = cy + r * math.copysign(abs(s) ** (2 / n), s)
-        pts.append(f"{x:.1f},{y:.1f}")
+        x, y = math.cos(t), math.sin(t)
+        pts.append(f"{c + r * math.copysign(abs(x) ** (2 / n), x):.1f},{c + r * math.copysign(abs(y) ** (2 / n), y):.1f}")
     return "M" + " L".join(pts) + " Z"
 
 
 TILE = squircle()
 
 
-def frame(name, bg_stops, body, extra_defs=""):
-    stops = "".join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in bg_stops)
+def stops(colours):
+    return "".join(f'<stop offset="{o}" stop-color="{c}" stop-opacity="{a}"/>' for o, c, a in colours)
+
+
+def lin(name, colours, x2=0, y2=1):
+    return f'<linearGradient id="{name}" x1="0" y1="0" x2="{x2}" y2="{y2}">{stops(colours)}</linearGradient>'
+
+
+def rad(name, cx, cy, r, colours):
+    return f'<radialGradient id="{name}" cx="{cx}" cy="{cy}" r="{r}">{stops(colours)}</radialGradient>'
+
+
+def shadow(name, box, dy, blur, colour, opacity):
+    x, w, h = box
+    return (f'<filter id="{name}" x="{x}" y="{x}" width="{w}" height="{h}">'
+            f'<feDropShadow dx="0" dy="{dy}" stdDeviation="{blur}" flood-color="{colour}" flood-opacity="{opacity}"/></filter>')
+
+
+DEFS = "\n    ".join([
+    lin("bg", [(0, "#3b5a9e", 1), (0.5, "#1f2f63", 1), (1, "#0c1232", 1)], 0.3, 1),
+    lin("sheen", [(0, "#ffffff", 0.20), (1, "#ffffff", 0)]),
+    lin("rim", [(0, "#ffffff", 0.62), (0.35, "#ffffff", 0.08), (0.75, "#ffffff", 0.04), (1, "#ffffff", 0.28)]),
+    lin("back", [(0, "#7fc4ff", 1), (1, "#2a6cd0", 1)]),
+    lin("front", [(0, "#cdeaff", 1), (0.18, "#94d2ff", 1), (1, "#2f7fee", 1)]),
+    lin("warm", [(0, "#ffd08a", 1), (1, "#f0713c", 1)], 0.6, 1),
+    lin("paper", [(0, "#ffffff", 1), (1, "#dbe6f6", 1)]),
+    rad("glow", 0.5, 0.92, 0.7, [(0, "#6fb6ff", 0.45), (1, "#6fb6ff", 0)]),
+    shadow("drop", ("-10%", "120%", "128%"), 18, 18, "#000000", 0.34),
+    shadow("lift", ("-30%", "160%", "175%"), 28, 28, "#050310", 0.48),
+    shadow("near", ("-20%", "140%", "150%"), 9, 10, "#050310", 0.35),
+    f'<clipPath id="tile"><path d="{TILE}"/></clipPath>',
+])
+
+
+def frame(name, body):
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <title>{name}</title>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">{stops}</linearGradient>
-    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.30"/>
-      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.04"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>
-      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.08"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.22"/>
-    </linearGradient>
-    <filter id="drop" x="-10%" y="-10%" width="120%" height="125%">
-      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.32"/>
-    </filter>
-    <filter id="lift" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#0b0614" flood-opacity="0.45"/>
-    </filter>
-    <clipPath id="tile"><path d="{TILE}"/></clipPath>
-    {extra_defs}
+    {DEFS}
   </defs>
   <path d="{TILE}" fill="url(#bg)" filter="url(#drop)"/>
   <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
 {body}
-    <path d="M100,100 H924 V560 Q512,470 100,560 Z" fill="url(#sheen)"/>
+    <path d="M100,100 H924 V400 Q512,300 100,400 Z" fill="url(#sheen)"/>
   </g>
-  <path d="{TILE}" fill="none" stroke="url(#rim)" stroke-width="5"/>
+  <path d="{TILE}" fill="none" stroke="url(#rim)" stroke-width="7"/>
 </svg>
 """
 
 
 def files():
-    # a folder of frosted glass: the back with its tab, a sheet of paper, the lit front
-    defs = """
-    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#7cc4ff"/><stop offset="1" stop-color="#2f7fe0"/>
-    </linearGradient>
-    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#bfe4ff"/><stop offset="0.12" stop-color="#8fd0ff"/><stop offset="1" stop-color="#3d8cf0"/>
-    </linearGradient>
-    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3ecf7"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.95" r="0.75">
-      <stop offset="0" stop-color="#6fb8ff" stop-opacity="0.35"/><stop offset="1" stop-color="#6fb8ff" stop-opacity="0"/>
-    </radialGradient>"""
-    body = """
-    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
-    <g filter="url(#lift)">
-      <path d="M236,318 Q236,286 268,286 H430 Q450,286 464,300 L500,336 H756 Q788,336 788,368 V700 H236 Z" fill="url(#back)"/>
-      <rect x="292" y="356" width="440" height="260" rx="18" fill="url(#paper)" transform="rotate(-4 512 486)"/>
-      <path d="M220,452 Q220,420 252,420 H772 Q804,420 804,452 L788,712 Q786,744 754,744 H270 Q238,744 236,712 Z" fill="url(#front)"/>
-      <path d="M252,421 H772" stroke="#ffffff" stroke-opacity="0.85" stroke-width="5" stroke-linecap="round"/>
-      <rect x="452" y="520" width="120" height="16" rx="8" fill="#ffffff" fill-opacity="0.55"/>
+    # a folder: the back with its tab, a sheet of paper, the lit front with a warm label
+    body = """    <g transform="translate(512 520) scale(1.09) translate(-512 -515)">
+      <g filter="url(#lift)">
+        <path d="M222,306 Q222,262 266,262 H418 Q446,262 466,282 L502,318 H758 Q802,318 802,362 V690 H222 Z" fill="url(#back)"/>
+        <path d="M224,304 Q228,265 266,265 H418 Q444,265 464,284 L501,321 H758 Q796,322 800,356" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="5" stroke-linecap="round"/>
+        <g filter="url(#near)"><g transform="rotate(-4 512 492)">
+          <rect x="292" y="346" width="440" height="290" rx="22" fill="url(#paper)"/>
+          <rect x="340" y="388" width="220" height="18" rx="9" fill="#9bb6dc"/>
+        </g></g>
+        <g filter="url(#near)"><path d="M204,458 Q202,420 242,420 H782 Q822,420 820,458 L800,730 Q797,768 758,768 H266 Q227,768 224,730 Z" fill="url(#front)"/></g>
+        <path d="M240,424 H784" stroke="#fff" stroke-opacity="0.9" stroke-width="6" stroke-linecap="round"/>
+        <rect x="430" y="566" width="164" height="34" rx="17" fill="url(#warm)"/>
+      </g>
     </g>"""
-    return frame("Mist Files", [(0, "#1d3f78"), (0.55, "#173061"), (1, "#0e1b3a")], body, defs)
+    return frame("Mist Files", body)
+
+
+def triangle(x, y, w, h, fill, round_, extra=""):
+    # a play triangle; the stroke of the same fill rounds its corners
+    f = fill if fill.startswith("#") else f"url(#{fill})"
+    return (f'<path d="M{x},{y} L{x + w},{y + h / 2} L{x},{y + h} Z" fill="{f}" stroke="{f}" '
+            f'stroke-width="{round_}" stroke-linejoin="round"{extra}/>')
 
 
 def player():
-    # a dusk screen (Mist's dunes under the sunset) behind a lit glass play button
-    defs = """
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a1740"/><stop offset="0.55" stop-color="#7a3550"/><stop offset="1" stop-color="#f08a4b"/>
-    </linearGradient>
-    <radialGradient id="sun" cx="0.5" cy="0.78" r="0.42">
-      <stop offset="0" stop-color="#ffd59a" stop-opacity="0.95"/><stop offset="0.35" stop-color="#ff9a55" stop-opacity="0.55"/>
-      <stop offset="1" stop-color="#ff9a55" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="dune" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3b1f2a"/><stop offset="1" stop-color="#12090f"/>
-    </linearGradient>
-    <linearGradient id="btn" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.38"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.12"/>
-    </linearGradient>"""
-    body = f"""
-    <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
-    <circle cx="512" cy="700" r="330" fill="url(#sun)"/>
-    <path d="M100,720 Q300,640 520,700 T924,668 V924 H100 Z" fill="url(#dune)"/>
-    <path d="M100,800 Q340,730 600,790 T924,770 V924 H100 Z" fill="#0b0609" fill-opacity="0.7"/>
-    <g filter="url(#lift)">
-      <circle cx="512" cy="472" r="178" fill="url(#btn)"/>
-      <circle cx="512" cy="472" r="176" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="5"/>
-      <path d="M466,382 Q466,356 489,369 L622,452 Q644,466 622,480 L489,563 Q466,576 466,550 Z" fill="#ffffff"/>
+    # a play triangle in two layers, a navy core and a warm triangle in it
+    body = f"""    <g filter="url(#lift)">
+      {triangle(340, 250, 440, 524, "back", 90, ' transform="translate(-32 -24)" opacity="0.85"')}
+      <g filter="url(#near)">{triangle(340, 250, 440, 524, "front", 90)}</g>
     </g>
-    <rect x="232" y="842" width="560" height="14" rx="7" fill="#ffffff" fill-opacity="0.22"/>
-    <rect x="232" y="842" width="236" height="14" rx="7" fill="#ffffff" fill-opacity="0.9"/>"""
-    return frame("Mist Player", [(0, "#2a1740"), (1, "#f08a4b")], body, defs)
+    {triangle(398, 374, 238, 276, "#16234f", 44)}
+    <g filter="url(#near)">{triangle(434, 438, 128, 148, "warm", 30)}</g>"""
+    return frame("Mist Player", body)
 
 
-def gear(cx, cy, r_out, r_in, teeth, tooth_w=0.42, round_=10):
+def gear(cx, cy, r_out, r_in, teeth, tooth_w):
     # a gear outline: `teeth` flat-topped teeth between r_in and r_out
     pts = []
     for i in range(teeth):
-        a0 = 2 * math.pi * i / teeth
-        step = 2 * math.pi / teeth
+        a, step = 2 * math.pi * i / teeth, 2 * math.pi / teeth
         half = step * tooth_w / 2
-        for a, r in ((a0 - half * 1.25, r_in), (a0 - half, r_out), (a0 + half, r_out), (a0 + half * 1.25, r_in)):
-            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-    return "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) + " Z"
+        for off, r in ((-half * 1.35, r_in), (-half, r_out), (half, r_out), (half * 1.35, r_in)):
+            pts.append(f"{cx + r * math.cos(a + off):.1f},{cy + r * math.sin(a + off):.1f}")
+    return "M" + " L".join(pts) + " Z"
 
 
 def settings():
-    # a machined gear of brushed metal, a warm Mist ring at its hub
-    defs = """
-    <linearGradient id="metal" x1="0" y1="0" x2="0.4" y2="1">
-      <stop offset="0" stop-color="#f4f6fa"/><stop offset="0.5" stop-color="#b9c0cc"/><stop offset="1" stop-color="#7d8696"/>
-    </linearGradient>
-    <linearGradient id="inner" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#5d6575"/><stop offset="1" stop-color="#2c313b"/>
-    </linearGradient>
-    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffc07a"/><stop offset="1" stop-color="#e2683a"/>
-    </linearGradient>"""
-    g = gear(512, 500, 300, 248, 12)
-    body = f"""
-    <g filter="url(#lift)">
-      <path d="{g}" fill="url(#metal)" stroke="#ffffff" stroke-opacity="0.5" stroke-width="3" stroke-linejoin="round"/>
-      <circle cx="512" cy="500" r="196" fill="url(#inner)"/>
-      <circle cx="512" cy="500" r="196" fill="none" stroke="#000000" stroke-opacity="0.25" stroke-width="6"/>
-      <circle cx="512" cy="500" r="118" fill="none" stroke="url(#ring)" stroke-width="34"/>
-      <circle cx="512" cy="500" r="58" fill="url(#metal)"/>
-    </g>"""
-    return frame("Mist Settings", [(0, "#4a5263"), (0.6, "#2b303b"), (1, "#181b22")], body, defs)
+    # a gear in two layers, a navy hub and a warm ring
+    g = gear(524, 520, 292, 206, 8, 0.40)
+    body = f"""    <g filter="url(#lift)">
+      <path d="{g}" fill="url(#back)" stroke="url(#back)" stroke-width="44" stroke-linejoin="round" transform="translate(-30 -22)" opacity="0.85"/>
+      <g filter="url(#near)"><path d="{g}" fill="url(#front)" stroke="url(#front)" stroke-width="44" stroke-linejoin="round"/></g>
+    </g>
+    <circle cx="524" cy="520" r="146" fill="#16234f"/>
+    <circle cx="524" cy="520" r="146" fill="none" stroke="#0a1030" stroke-opacity="0.5" stroke-width="8"/>
+    <g filter="url(#near)"><circle cx="524" cy="520" r="90" fill="none" stroke="url(#warm)" stroke-width="38"/></g>
+    <circle cx="524" cy="520" r="36" fill="#fff"/>"""
+    return frame("Mist Settings", body)
 
 
 def main():

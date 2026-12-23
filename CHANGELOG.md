@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Changed
+- New icons for Mist Files, Mist Player and Settings: one navy tile, one blue material in two layers and one warm
+  accent (`native/assets/icons/make.py`).
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
