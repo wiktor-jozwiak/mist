@@ -4,7 +4,7 @@
 D=$(cd "$(dirname "$0")" && pwd); cd $D; ./unnest.sh >/dev/null 2>&1
 B=$(cd ../../target/release && pwd)/mist-ui
 T=$(mktemp -d); mkdir -p $T/hypr
-./nest.sh >/dev/null; S=/run/user/1000/$(cat sock); SIG=$(cat sig)
+./nest.sh >/dev/null; S=$XDG_RUNTIME_DIR/$(cat sock); SIG=$(cat sig)
 export XDPH_OUTPUT_SHARING_LIST="8:HDMI-A-1:0:0:1280:800;9:DP-3:1280:0:2560:1440;"
 export XDPH_WINDOW_SHARING_LIST="1[HC>]kitty[HT>]Terminal[HE>]0[HA>]2[HC>]zen[HT>]GitHub[HE>]0[HA>]"
 R=0

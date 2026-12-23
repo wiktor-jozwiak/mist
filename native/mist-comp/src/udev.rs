@@ -3,7 +3,11 @@
 //! Damage driven like the nested backend: an output renders only when the state is dirty and its previous
 //! frame has been scanned out (vblank). Idle = no renders, no timers. NVIDIA: no overlay planes (they break),
 //! cursor plane and direct scan-out stay on.
-use std::{collections::HashMap, path::PathBuf, time::Duration};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use smithay::{
     backend::{
@@ -16,7 +20,7 @@ use smithay::{
             compositor::FrameFlags,
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
-            DrmDevice, DrmDeviceFd, DrmEvent, DrmNode,
+            DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType,
         },
         egl::{context::ContextPriority, EGLContext, EGLDevice, EGLDisplay},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
@@ -198,13 +202,11 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, data: &mut CalloopData) -> 
     let (session, notifier) = LibSeatSession::new()?;
     let seat = session.seat();
 
-    let path: PathBuf = match std::env::var("MIST_COMP_DRM_DEVICE") {
-        Ok(p) => p.into(),
-        Err(_) => primary_gpu(&seat)?
-            .or_else(|| all_gpus(&seat).ok()?.into_iter().next())
-            .ok_or("no GPU")?,
-    };
+    let path = pick_gpu(&seat)?;
     tracing::info!("gpu {}", path.display());
+    if heads(&path).0 == 0 {
+        tracing::warn!("{} has no display connectors (a render-only GPU?): MIST_COMP_DRM_DEVICE should name the display card, see mist-comp --probe", path.display());
+    }
     // hybrid laptops: the HDMI port often hangs off the other GPU, which mist-comp does not drive (yet)
     for other in all_gpus(&seat).unwrap_or_default().into_iter().filter(|g| *g != path) {
         let outs = connected(&other);
@@ -224,12 +226,25 @@ pub fn init(event_loop: &mut EventLoop<CalloopData>, data: &mut CalloopData) -> 
     let gbm = GbmDevice::new(fd)?;
 
     let egl = unsafe { EGLDisplay::new(gbm.clone())? };
-    let render_node = EGLDevice::device_for_display(&egl)
-        .ok()
-        .and_then(|d| d.try_get_render_node().ok().flatten())
-        .unwrap_or(node);
-    let ctx = EGLContext::new_with_priority(&egl, ContextPriority::High)?;
-    let renderer = unsafe { GlesRenderer::new(ctx)? };
+    // Smithay leaves the priority out where EGL has no context priorities; a driver that has them may still refuse
+    let ctx = EGLContext::new_with_priority(&egl, ContextPriority::High).or_else(|e| {
+        tracing::warn!("no high priority EGL context ({e}), using the default priority");
+        EGLContext::new(&egl)
+    })?;
+    let mut renderer = unsafe { GlesRenderer::new(ctx)? };
+    let mut render_node = EGLDevice::device_for_display(&egl).ok().and_then(|d| d.try_get_render_node().ok().flatten());
+    // a display-only card (sun4i-drm, rockchip...): Mesa's KMSRO renders on the SoC's GPU behind this same gbm
+    // device. The apps must be told that GPU's node, also when EGL does not name it
+    if !node.has_render() {
+        let gl = gl_string(&mut renderer, smithay::backend::renderer::gles::ffi::RENDERER);
+        if software(&gl) {
+            tracing::warn!("{} only displays and Mesa found no GPU to render for it: software rendering ({gl})", path.display());
+        } else {
+            render_node = render_node.or_else(only_render_node);
+            tracing::info!("{} only displays, {gl} renders ({})", path.display(), render_node.and_then(|n| n.dev_path()).map_or("render node unknown".into(), |p| p.display().to_string()));
+        }
+    }
+    let render_node = render_node.unwrap_or(node);
 
     let nvidia = drm.get_driver().map(|d| d.name().to_string_lossy().to_lowercase().contains("nvidia")).unwrap_or(false);
     if nvidia {
@@ -390,6 +405,66 @@ fn open_as_master(session: &mut LibSeatSession, path: &std::path::Path) -> Resul
     }
 }
 
+/// The card to drive: $MIST_COMP_DRM_DEVICE, else the primary GPU. One without connectors cannot show anything
+/// (an SoC's render-only GPU: lima, panfrost, etnaviv also have a cardN), then a card that has them.
+fn pick_gpu(seat: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if let Ok(p) = std::env::var("MIST_COMP_DRM_DEVICE") {
+        return Ok(p.into());
+    }
+    let first = primary_gpu(seat)?.ok_or("no GPU")?;
+    let pick = display_card(&first, &all_gpus(seat).unwrap_or_default(), heads);
+    if pick != first {
+        tracing::info!("{} has no display connectors, using {}", first.display(), pick.display());
+    }
+    Ok(pick)
+}
+
+/// `first` when it has connectors (or nothing has), else the first card with a screen on, else with connectors.
+fn display_card(first: &Path, all: &[PathBuf], heads: impl Fn(&Path) -> (usize, usize)) -> PathBuf {
+    if heads(first).0 > 0 {
+        return first.into();
+    }
+    let with = |f: fn((usize, usize)) -> bool| all.iter().find(|p| f(heads(p)));
+    with(|h| h.1 > 0).or_else(|| with(|h| h.0 > 0)).cloned().unwrap_or_else(|| first.into())
+}
+
+/// (connectors, connected ones) of a card, from sysfs: opening a card nobody holds would make this its master.
+fn heads(card: &Path) -> (usize, usize) {
+    let card = card.canonicalize().unwrap_or_else(|_| card.into());
+    let Some(name) = card.file_name().map(|n| format!("{}-", n.to_string_lossy())) else { return (0, 0) };
+    let on: Vec<bool> = std::fs::read_dir("/sys/class/drm")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with(&name) && !n.contains("-Writeback-")
+        })
+        .map(|e| std::fs::read_to_string(e.path().join("status")).is_ok_and(|s| s.trim() == "connected"))
+        .collect();
+    (on.len(), on.iter().filter(|c| **c).count())
+}
+
+/// The machine's render node when it has exactly one (more: no telling which one Mesa took).
+fn only_render_node() -> Option<DrmNode> {
+    let mut nodes = std::fs::read_dir("/dev/dri").ok()?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("renderD"));
+    let one = nodes.next()?;
+    nodes.next().is_none().then(|| DrmNode::from_path(one.path()).ok()).flatten()
+}
+
+fn software(gl_renderer: &str) -> bool {
+    ["llvmpipe", "softpipe", "swrast"].iter().any(|s| gl_renderer.contains(s))
+}
+
+/// glGetString (VERSION, RENDERER); empty when there is none.
+pub(crate) fn gl_string(r: &mut GlesRenderer, name: u32) -> String {
+    r.with_context(|gl| unsafe {
+        let p = gl.GetString(name);
+        if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p as *const _).to_string_lossy().into_owned() }
+    })
+    .unwrap_or_default()
+}
+
 /// libdrm's drmIsMaster: ATTACHMODE needs master; with zeroed arguments a master gets EINVAL, anyone else
 /// EACCES. (SET_MASTER cannot tell: it refuses a fd logind opened even when that fd is master.)
 fn is_master(fd: &std::os::fd::OwnedFd) -> bool {
@@ -403,6 +478,26 @@ fn is_master(fd: &std::os::fd::OwnedFd) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn display_card_over_render_only() {
+        let all: Vec<PathBuf> = ["/dev/dri/card0", "/dev/dri/card1", "/dev/dri/card2"].iter().map(PathBuf::from).collect();
+        let pick = |first: usize, h: [(usize, usize); 3]| {
+            let p = super::display_card(&all[first], &all, |c: &Path| h[all.iter().position(|a| a == c).unwrap()]);
+            all.iter().position(|a| *a == p).unwrap()
+        };
+        // Pinebook with lima probed first: the display card
+        assert_eq!(pick(0, [(0, 0), (2, 1), (0, 0)]), 1);
+        // the one with a screen on before one without
+        assert_eq!(pick(0, [(0, 0), (2, 0), (1, 1)]), 2);
+        assert_eq!(pick(0, [(0, 0), (2, 0), (1, 0)]), 1);
+        // a primary GPU with connectors stays, also when the screen is on another one (hybrid laptops)
+        assert_eq!(pick(1, [(1, 1), (4, 0), (0, 0)]), 1);
+        // nothing known: as before
+        assert_eq!(pick(2, [(0, 0), (0, 0), (0, 0)]), 2);
+    }
+
     /// A card opened directly (not through logind) while another compositor runs is not master here.
     #[test]
     fn card_opened_by_hand_is_not_master() {
@@ -821,18 +916,23 @@ fn connected(path: &std::path::Path) -> Vec<String> {
 
 pub fn probe() -> Result<(), Box<dyn std::error::Error>> {
     use smithay::reexports::drm::control::Device as _;
-    let path: PathBuf = match std::env::var("MIST_COMP_DRM_DEVICE") {
-        Ok(p) => p.into(),
-        Err(_) => primary_gpu("seat0")?.ok_or("no GPU")?,
-    };
+    let path = pick_gpu("seat0")?;
     // every GPU, so a hybrid laptop shows which one its external screen is on
     for g in all_gpus("seat0").unwrap_or_default().into_iter().filter(|g| *g != path) {
-        println!("other gpu {} connected {:?}", g.display(), connected(&g));
+        if heads(&g).0 == 0 {
+            println!("other gpu {} render only (no connectors)", g.display());
+        } else {
+            println!("other gpu {} connected {:?}", g.display(), connected(&g));
+        }
     }
     let card = Card(std::fs::OpenOptions::new().read(true).write(true).open(&path)?);
     let drv = smithay::reexports::drm::Device::get_driver(&card)?;
     println!("{} driver={}", path.display(), drv.name().to_string_lossy());
-    let res = card.resource_handles()?;
+    match DrmNode::from_path(&path).ok().filter(|n| n.has_render()) {
+        Some(n) => println!("render node {}", n.dev_path_with_type(NodeType::Render).unwrap_or_default().display()),
+        None => println!("no render node of its own (display only): needs Mesa KMSRO, the only GPU to render on: {}", only_render_node().and_then(|n| n.dev_path()).map_or("none or several".into(), |p| p.display().to_string())),
+    }
+    let res = card.resource_handles().map_err(|e| format!("{} cannot drive a display ({e}): set MIST_COMP_DRM_DEVICE to a card with connectors", path.display()))?;
     let layout = crate::config::outputs(&crate::config::load());
     for &c in res.connectors() {
         let info = card.get_connector(c, false)?;

@@ -108,7 +108,7 @@ pub struct Text {
 
 // SF Pro (variable, wght + opsz) is not shipped: without it the UI falls back to Inter, then Noto Sans
 pub const UI_FONT: &str = ".local/share/fonts/SF-Pro/SF-Pro.ttf";
-const UI_FALLBACKS: [&str; 7] = [
+const UI_FALLBACKS: [&str; 14] = [
     "/usr/share/fonts/OTF/SF-Pro.ttf",
     "/usr/share/fonts/inter/InterVariable.ttf",
     "/usr/share/fonts/TTF/InterVariable.ttf",
@@ -117,12 +117,31 @@ const UI_FALLBACKS: [&str; 7] = [
     "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
     "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
     "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf",
+    // what a minimal system has
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 ];
 pub const ICON_FONT: &str = "/usr/share/noctalia/assets/fonts/noctalia-tabler.ttf";
 
+// a UI font is installed (render tests are skipped without one: a bare build machine)
+#[allow(dead_code)]
+pub fn has_ui_font() -> bool {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let first = std::env::var("MIST_FONT_DIR").map(|d| format!("{d}/SF-Pro.ttf")).unwrap_or_else(|_| format!("{home}/{UI_FONT}"));
+    std::fs::File::open(first).is_ok() || UI_FALLBACKS.iter().any(|p| std::fs::File::open(p).is_ok())
+}
+
 impl Text {
     pub fn new() -> Text {
-        Text::try_new().expect("UI font (SF Pro, Inter or Noto Sans) and the tabler icon font")
+        Text::try_new().unwrap_or_else(|| {
+            let missing = if has_ui_font() { format!("icon font: {} (is MIST_DIR the Mist checkout?)", crate::paths::mist_path("native/assets/tabler-icons.ttf")) } else { "UI font: install Inter, Noto Sans or DejaVu Sans".into() };
+            panic!("no {missing}")
+        })
     }
     /// None when no UI or icon font can be found (the compositor then draws without text instead of dying).
     pub fn try_new() -> Option<Text> {

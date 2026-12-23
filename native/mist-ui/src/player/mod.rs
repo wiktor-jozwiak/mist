@@ -2065,6 +2065,10 @@ mod tests {
     }
     #[test]
     fn demo_renders() {
+        if !crate::text::has_ui_font() {
+            eprintln!("skipped: no UI font installed (Inter, Noto Sans, DejaVu Sans)");
+            return;
+        }
         for what in ["empty", "video", "audio", "queue", "tracks", "help", "info", "chapters", "seek", "pip", "pipmain", "resume"] {
             let out = std::env::temp_dir().join(format!("mist-player-{what}-{}.png", std::process::id()));
             let args: Vec<String> = ["--png", &out.to_string_lossy(), what, "960x600"].iter().map(|s| s.to_string()).collect();

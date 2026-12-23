@@ -9,6 +9,11 @@ pub fn mist_dir() -> &'static str {
         let home = std::env::var("HOME").unwrap_or_default();
         let data = std::env::var("XDG_DATA_HOME").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| format!("{home}/.local/share"));
         let tries = [std::env::var("MIST_DIR").unwrap_or_default(), format!("{data}/mist/shell"), "/usr/share/mist".into(), format!("{home}/.config/quickshell/mist")];
+        // tests read the files of the tree they were built from, wherever it is (a package build)
+        #[cfg(test)]
+        if tries[0].is_empty() {
+            return concat!(env!("CARGO_MANIFEST_DIR"), "/../..").into();
+        }
         tries.iter().find(|d| !d.is_empty() && std::path::Path::new(&format!("{d}/native/assets")).is_dir()).cloned().unwrap_or_else(|| tries[3].clone())
     })
 }

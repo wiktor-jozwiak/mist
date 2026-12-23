@@ -7,7 +7,7 @@ U=$XDG_RUNTIME_DIR/mist/ui-test.sock; BIN=${MIST_UI_BIN:-$PWD/../../target/relea
 T=$(mktemp -d)
 OUT=DP-3 SIZE=1920x1080 MIST_UI_SOCK=$U MIST_UI_NO_SERVICES=1 MIST_UI_NO_WALL=1 MIST_UI_NO_DESK=1 ./nest.sh $BIN >/dev/null
 timeout 10 sh -c "until grep -q mist-dock comp.log; do sleep 0.2; done"
-S=/run/user/1000/$(cat sock); B=$(cd ../../target/release/examples && pwd)/busy
+S=$XDG_RUNTIME_DIR/$(cat sock); B=$(cd ../../target/release/examples && pwd)/busy
 WAYLAND_DISPLAY=$S BUSY_ID=anim BUSY_SIZE=700x500 BUSY_FRAME=1 BUSY_PAINT=1 setsid $B >/dev/null 2>&1 &
 timeout 10 sh -c "until ./cc.sh windows | grep -q anim; do sleep 0.1; done"; sleep 1
 grab() { WAYLAND_DISPLAY=$S grim -o DP-3 $T/$1.ppm 2>/dev/null; md5sum < $T/$1.ppm | cut -c1-12; }

@@ -9,7 +9,7 @@
 use smithay::{
     backend::{
         allocator::Fourcc,
-        renderer::{damage::OutputDamageTracker, gles::GlesTexture, Bind, ExportMem, Offscreen},
+        renderer::{damage::OutputDamageTracker, gles::GlesTexture, Bind, Offscreen},
     },
     desktop::Window,
     reexports::wayland_server::{
@@ -213,14 +213,7 @@ fn grab(r: &mut smithay::backend::renderer::gles::GlesRenderer, w: &Window, scal
     let mut fb = r.bind(&mut tex).ok()?;
     tracker.render_output(r, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0]).ok()?;
     let rect = Rectangle::from_size((cw, ch).into());
-    for (format, swap) in [(Fourcc::Argb8888, false), (Fourcc::Abgr8888, true)] {
-        if let Ok(map) = r.copy_framebuffer(&fb, rect, format) {
-            if let Ok(px) = r.map_texture(&map) {
-                return Some((px.to_vec(), swap));
-            }
-        }
-    }
-    None
+    crate::screencopy::read_any(r, &mut fb, rect)
 }
 
 /// The window rendered straight into the client's dmabuf (exactly the announced size), on the GPU.

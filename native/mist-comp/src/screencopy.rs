@@ -11,8 +11,8 @@ use smithay::{
         allocator::Fourcc,
         renderer::{
             damage::OutputDamageTracker,
-            gles::{GlesRenderer, GlesTexture},
-            Bind, ExportMem, Offscreen,
+            gles::{ffi, GlesError, GlesRenderer, GlesTarget, GlesTexture},
+            Bind, ExportMem, Offscreen, Renderer,
         },
     },
     output::Output,
@@ -262,14 +262,38 @@ fn grab(r: &mut GlesRenderer, space: &smithay::desktop::Space<smithay::desktop::
     let mut fb = r.bind(&mut tex).ok()?;
     tracker.render_output(r, &mut fb, 0, &elements, clear).ok()?;
     let rect = Rectangle::new((region.loc.x, region.loc.y).into(), (region.size.w, region.size.h).into());
-    for (format, swap) in [(Fourcc::Argb8888, false), (Fourcc::Abgr8888, true)] {
-        if let Ok(map) = r.copy_framebuffer(&fb, rect, format) {
-            if let Ok(px) = r.map_texture(&map) {
-                return Some((px.to_vec(), swap));
-            }
-        }
+    read_any(r, &mut fb, rect)
+}
+
+/// `rect` of a rendered framebuffer: BGRA when the driver reads it so (`false`), else RGBA (`true`: bytes to swap).
+pub fn read_any(r: &mut GlesRenderer, fb: &mut GlesTarget<'_>, rect: Rectangle<i32, smithay::utils::Buffer>) -> Option<(Vec<u8>, bool)> {
+    [(Fourcc::Argb8888, false), (Fourcc::Abgr8888, true)].into_iter().find_map(|(format, swap)| Some((read_back(r, fb, rect, format, |px| px.to_vec()).ok()?, swap)))
+}
+
+/// Read `rect` of a rendered framebuffer and hand the pixels to `f`. Smithay reads through a pixel buffer object,
+/// which OpenGL ES 2.0 does not have: there a plain glReadPixels, RGBA (Abgr8888) only.
+pub fn read_back<T>(r: &mut GlesRenderer, fb: &mut GlesTarget<'_>, rect: Rectangle<i32, smithay::utils::Buffer>, format: Fourcc, f: impl FnOnce(&[u8]) -> T) -> Result<T, GlesError> {
+    if !crate::blur::only_gles2(r) {
+        let map = r.copy_framebuffer(fb, rect, format)?;
+        return Ok(f(r.map_texture(&map)?));
     }
-    None
+    if format != Fourcc::Abgr8888 {
+        return Err(GlesError::UnsupportedPixelFormat(format));
+    }
+    let (w, h) = (rect.size.w.max(0), rect.size.h.max(0));
+    let mut px = vec![0u8; w as usize * h as usize * 4];
+    // a frame that draws nothing: it only makes `fb` the bound framebuffer
+    let mut frame = r.render(fb, (w, h).into(), Transform::Normal)?;
+    let err = frame.with_context(|gl| unsafe {
+        while gl.GetError() != ffi::NO_ERROR {}
+        gl.ReadPixels(rect.loc.x, rect.loc.y, w, h, ffi::RGBA, ffi::UNSIGNED_BYTE, px.as_mut_ptr() as *mut _);
+        gl.GetError()
+    })?;
+    drop(frame);
+    if err != ffi::NO_ERROR {
+        return Err(GlesError::UnknownPixelFormat);
+    }
+    Ok(f(&px))
 }
 
 /// The renderer of whichever backend runs (headless tests, the DRM session, nested).
@@ -313,7 +337,7 @@ pub fn shot_output(state: &mut MistComp, path: &std::path::Path, name: Option<&s
 /// IPC `shot-win <out.ppm> <app_id>`: one window alone, at its output's scale, with nothing that covers it
 /// (tests and bug reports without taking the screen from the user).
 pub fn shot_window(state: &mut MistComp, path: &std::path::Path, app_id: &str) -> Result<(), String> {
-    use smithay::backend::renderer::{element::{surface::WaylandSurfaceRenderElement, AsRenderElements}, Renderer};
+    use smithay::backend::renderer::{element::{surface::WaylandSurfaceRenderElement, AsRenderElements}};
     if state.locked {
         return Err("locked".into());
     }
@@ -331,8 +355,7 @@ pub fn shot_window(state: &mut MistComp, path: &std::path::Path, app_id: &str) -
         let mut fb = r.bind(&mut tex).ok()?;
         let mut tracker = OutputDamageTracker::new(size, scale, Transform::Normal);
         tracker.render_output(r, &mut fb, 0, &elems, [0.0, 0.0, 0.0, 1.0]).ok()?;
-        let map = r.copy_framebuffer(&fb, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).ok()?;
-        let px = r.map_texture(&map).ok()?.to_vec();
+        let px = read_back(r, &mut fb, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888, |px| px.to_vec()).ok()?;
         drop(fb);
         let _ = r.cleanup_texture_cache();
         Some(px)

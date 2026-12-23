@@ -227,7 +227,43 @@ struct Behind {
     pending: Option<Option<Rectangle<i32, Physical>>>,
 }
 
+/// The GPU only has OpenGL ES 2.0 (Mali-400). No glass there: the blur copies what is behind with
+/// glBlitFramebuffer (ES 3.0), so the surfaces are drawn plain (as with MIST_COMP_BLUR=0). No pixel buffer
+/// objects either (screencopy::read_back).
+pub fn only_gles2(r: &mut GlesRenderer) -> bool {
+    thread_local!(static ONLY: Cell<Option<bool>> = const { Cell::new(None) });
+    if let Some(only) = ONLY.get() {
+        return only;
+    }
+    let version = crate::udev::gl_string(r, ffi::VERSION);
+    let only = gles2(&version);
+    if only {
+        tracing::warn!("{version}: no glass blur (needs OpenGL ES 3.0)");
+    }
+    ONLY.set(Some(only));
+    only
+}
+
+/// "OpenGL ES 2.0 Mesa 24.0.5"
+fn gles2(version: &str) -> bool {
+    version.strip_prefix("OpenGL ES ").is_some_and(|v| v.starts_with("2."))
+}
+
+#[cfg(test)]
+mod gles_tests {
+    #[test]
+    fn versions() {
+        assert!(super::gles2("OpenGL ES 2.0 Mesa 24.0.5"));
+        assert!(!super::gles2("OpenGL ES 3.2 NVIDIA 590.48.01"));
+        assert!(!super::gles2("OpenGL ES 3.2 Mesa 25.2.0"));
+        assert!(!super::gles2(""));
+    }
+}
+
 fn mask_program(r: &mut GlesRenderer) -> Option<GlesTexProgram> {
+    if only_gles2(r) {
+        return None;
+    }
     MASK_PROGRAM.with(|p| {
         let mut p = p.borrow_mut();
         if p.is_none() {

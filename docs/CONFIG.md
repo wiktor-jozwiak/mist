@@ -192,7 +192,7 @@ mist-comp also speaks ext-workspace-v1 (waybar `ext/workspaces` and other bars) 
 | `MIST_REC_ENC` / `MIST_REC_CRF` | recording encoder (`nvenc`, `x265` (default without NVENC), `x264`) and its quality, crf (x265 37, x264 34; higher = smaller file) |
 | `MIST_REC_DIR` | where screen recordings go (default: Videos/Screen recordings, `Nagrania ekranu` with a Polish `$LANG`) |
 | `MIST_OCR_LANG` | tesseract languages, e.g. `deu+eng` (default: the installed ones of `pol+eng`) |
-| `MIST_COMP_DRM_DEVICE` | the GPU mist-comp drives (e.g. `/dev/dri/card0`). mist-comp drives one GPU: on a hybrid laptop whose HDMI port is wired to the other GPU, `mist-comp --probe` lists each GPU's connected screens and the log warns at start; point this at the card with the screen you need |
+| `MIST_COMP_DRM_DEVICE` | the GPU mist-comp drives (e.g. `/dev/dri/card0`). mist-comp drives one GPU: on a hybrid laptop whose HDMI port is wired to the other GPU, `mist-comp --probe` lists each GPU's connected screens and the log warns at start; point this at the card with the screen you need. On boards with a separate render-only GPU name the display card, not the GPU |
 
 Development only: `MIST_I18N_MISS=file` (appends every string drawn without a translation),
 `MIST_EDIT`, `MIST_SCROLL`, `MIST_BENCH` (offscreen renders), `MIST_WALL_BENCH`, `MIST_WALL_FRAMES`,

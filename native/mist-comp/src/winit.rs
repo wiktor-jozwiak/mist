@@ -14,7 +14,7 @@ use smithay::{
 };
 
 use smithay::{
-    backend::{allocator::dmabuf::Dmabuf, egl::EGLDevice, renderer::ImportDma},
+    backend::{allocator::dmabuf::Dmabuf, egl::{context::GlAttributes, EGLDevice}, renderer::ImportDma},
     delegate_dmabuf,
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
 };
@@ -57,7 +57,12 @@ pub fn init_winit(
         let (w, h) = std::env::var("MIST_COMP_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((1280.0, 800.0));
         WindowAttributes::default().with_title("Mist").with_name("mist-comp", "mist-comp").with_inner_size(LogicalSize::new(w, h)).with_visible(true)
     };
-    let (backend, winit) = winit::init_from_attributes::<GlesRenderer>(attrs)?;
+    // GLES 2.0 is the least the renderer needs, and drivers answer with the highest compatible version they have
+    // (3.x on NVIDIA and desktop Mesa; the DRM backend's context asks for 2 as well). Asking for 3.0, Smithay's
+    // default, finds no EGL config on GLES 2 hardware (Mali-400 / lima: NoAvailablePixelFormat), and there is no
+    // second try: winit allows one event loop per process.
+    let gl = GlAttributes { version: (2, 0), profile: None, debug: cfg!(debug_assertions), vsync: false };
+    let (backend, winit) = winit::init_from_attributes_with_gl_attr::<GlesRenderer>(attrs, gl)?;
     let backend = Rc::new(RefCell::new(backend));
     let mut swap_interval_set = false;
     let mut last_size: Option<smithay::utils::Size<i32, smithay::utils::Physical>> = None;
@@ -165,7 +170,7 @@ pub fn init_winit(
                     }
                     if let Some((path, mut reply)) = shot {
                         use std::io::Write;
-                        let r = write_shot(renderer, &framebuffer, size, &path, true);
+                        let r = write_shot(renderer, &mut framebuffer, size, &path, true);
                         let _ = reply.write_all(match r { Ok(()) => "ok\n".to_string(), Err(e) => format!("error {e}\n") }.as_bytes());
                     }
                     damage
@@ -219,15 +224,14 @@ pub fn init_winit(
 /// Read the framebuffer back into a binary PPM (test hook for `shot`).
 pub fn write_shot(
     renderer: &mut GlesRenderer,
-    fb: &<GlesRenderer as smithay::backend::renderer::RendererSuper>::Framebuffer<'_>,
+    fb: &mut <GlesRenderer as smithay::backend::renderer::RendererSuper>::Framebuffer<'_>,
     size: smithay::utils::Size<i32, smithay::utils::Physical>,
     path: &std::path::Path,
     flip: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use smithay::backend::{allocator::Fourcc, renderer::ExportMem};
+    use smithay::backend::allocator::Fourcc;
     let region = Rectangle::from_size((size.w, size.h).into());
-    let map = renderer.copy_framebuffer(fb, region, Fourcc::Abgr8888)?;
-    let px = renderer.map_texture(&map)?;
+    let px = crate::screencopy::read_back(renderer, fb, region, Fourcc::Abgr8888, |px| px.to_vec())?;
     let (w, h) = (size.w as usize, size.h as usize);
     let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
     out.reserve(w * h * 3);

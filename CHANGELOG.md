@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Fixed
+- OpenGL ES 2.0 GPUs (Mali-400 with lima): `mist-try` no longer stops with `NoAvailablePixelFormat`; the glass blur,
+  which needs OpenGL ES 3.0, is off there. Screenshots, screen sharing through shared memory and the `shot` commands
+  read the picture without pixel buffer objects there.
+- Boards with separate display and render cards (Allwinner, Rockchip): a card without connectors is no longer picked
+  as the display, apps are told the render node, and `mist-comp --probe` and the log name both.
+- `cargo test -p mist-ui` on a bare build machine: more UI font fallbacks, render tests are skipped without any UI
+  font, and the tests read the icon font from their own checkout.
+- `t-share.sh` and `t-shotfreeze.sh` run with `CI=1` no longer open their windows in the running session.
+
 ## [0.4.1] - 2026-12-20
 
 ### Added

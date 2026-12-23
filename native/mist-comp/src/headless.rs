@@ -176,7 +176,7 @@ pub fn render(state: &mut MistComp, part: Option<&std::collections::HashSet<Stri
         if want {
             if let Some((path, mut reply)) = shot.take() {
                 use std::io::Write;
-                let r = crate::winit::write_shot(&mut hl.renderer, &fb, o.size.into(), &path, false);
+                let r = crate::winit::write_shot(&mut hl.renderer, &mut fb, o.size.into(), &path, false);
                 let _ = reply.write_all(match r { Ok(()) => "ok\n".to_string(), Err(e) => format!("error {e}\n") }.as_bytes());
             }
         }
