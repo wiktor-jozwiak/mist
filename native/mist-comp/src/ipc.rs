@@ -150,7 +150,7 @@ fn handle(state: &mut MistComp, mut stream: UnixStream) {
             }
             "ok\n".into()
         }
-        "key" | "motion" | "button" => {
+        "key" | "motion" | "rel" | "button" => {
             // synthetic input is activity like any other (idle lock / DPMS timers)
             state.idle.notify_activity(&state.seat);
             let t = state.start_time.elapsed().as_millis() as u32;
@@ -162,6 +162,8 @@ fn handle(state: &mut MistComp, mut stream: UnixStream) {
                     state.handle_key((c + 8).into(), ks, t)
                 }),
                 ("motion", [x, y]) => x.parse().ok().zip(y.parse().ok()).map(|(x, y): (f64, f64)| state.pointer_to((x, y).into(), t)),
+                // a mouse's own motion: moves nothing while a game holds the pointer
+                ("rel", [x, y]) => x.parse().ok().zip(y.parse().ok()).map(|(x, y): (f64, f64)| state.pointer_by((x, y).into(), (x, y).into(), t as u64 * 1000)),
                 ("button", [b, st]) => {
                     let code = match *b { "left" => Some(0x110), "right" => Some(0x111), "middle" => Some(0x112), _ => None };
                     code.map(|c| {
@@ -171,12 +173,13 @@ fn handle(state: &mut MistComp, mut stream: UnixStream) {
                 }
                 _ => None,
             };
-            state.dirty = true;
+            // motion marks what it changes itself, like the real one
+            state.dirty |= !matches!(line.split_whitespace().next(), Some("motion" | "rel"));
             // like real input (input.rs): a press pings the focused window (hang.rs)
             if r.is_some() && args.last() == Some(&"press") {
                 state.hang_ping();
             }
-            if r.is_some() { "ok\n".into() } else { "usage: key CODE press|release | motion X Y | button left|right press|release\n".into() }
+            if r.is_some() { "ok\n".into() } else { "usage: key CODE press|release | motion X Y | rel DX DY | button left|right press|release\n".into() }
         }
         // open menus: their window and where their surface is on the desktop
         "popups" => {

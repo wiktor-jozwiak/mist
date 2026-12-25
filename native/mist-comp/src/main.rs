@@ -52,6 +52,7 @@ mod hang;
 mod snap;
 mod sticky;
 mod focus;
+mod xactive;
 mod xwayland;
 #[path = "../../mist-ui/src/text.rs"]
 #[allow(dead_code)]

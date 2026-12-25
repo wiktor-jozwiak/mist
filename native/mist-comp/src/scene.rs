@@ -142,7 +142,7 @@ pub fn window_elements(r: &mut GlesRenderer, w: &Window, loc: Point<i32, Logical
     let app = crate::hyprcompat::app_id(w).to_lowercase();
     // a barred window: its main surface gets the rounded bottom corners; an app with its own bar on a square
     // window (Claude, Spotify) all four
-    let round = bar.is_none() && crate::decor::rounds(&app);
+    let round = bar.is_none() && (crate::decor::rounds(&app) || crate::decor::square(w, &app));
     let main = (bar.is_some() || round).then(|| smithay::wayland::seat::WaylandFocus::wl_surface(w)).flatten().map(|s| Id::from_wayland_resource(&*s));
     // a translucent app drawing its own corners (Zen): every surface over blurred glass (Firefox draws the
     // page into a subsurface, the main surface only holds the window shape; popups get it too)

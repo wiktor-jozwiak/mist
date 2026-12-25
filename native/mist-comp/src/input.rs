@@ -12,6 +12,7 @@ use smithay::{
             RelativeMotionEvent,
         },
     },
+    output::Output,
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint},
 };
@@ -31,7 +32,9 @@ use crate::state::MistComp;
 
 impl MistComp {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
-        self.dirty = true;
+        // motion and scrolling mark what they change themselves (`redraw_pointer`): a 1000 Hz mouse in a game
+        // otherwise redraws every idle monitor a thousand times a second
+        self.dirty |= !matches!(event, InputEvent::PointerMotion { .. } | InputEvent::PointerMotionAbsolute { .. } | InputEvent::PointerAxis { .. });
         self.idle.notify_activity(&self.seat);
         if !self.dpms_on {
             self.set_dpms(true);
@@ -49,63 +52,7 @@ impl MistComp {
                     self.hang_ping();
                 }
             }
-            InputEvent::PointerMotion { event, .. } => {
-                let pointer = self.seat.get_pointer().unwrap();
-                let mut pos = pointer.current_location();
-                let under = self.surface_under(pos);
-                let serial = SERIAL_COUNTER.next_serial();
-
-                // a game that locked the pointer only gets relative motion
-                let mut locked = false;
-                let mut confined = false;
-                // a locked game keeps its lock when something (a notification) appears under the pointer
-                let focus = pointer.current_focus().filter(|f| self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|k| smithay::wayland::seat::WaylandFocus::wl_surface(&k).map(|s| *s == *f)).unwrap_or(false));
-                if let Some(surface) = focus.as_ref().or(under.as_ref().map(|u| &u.0)) {
-                    with_pointer_constraint(surface, &pointer, |c| {
-                        if let Some(c) = c.filter(|c| c.is_active()) {
-                            match &*c {
-                                PointerConstraint::Locked(_) => locked = true,
-                                PointerConstraint::Confined(_) => confined = true,
-                            }
-                        }
-                    });
-                }
-                pointer.relative_motion(
-                    self,
-                    under.clone(),
-                    &RelativeMotionEvent {
-                        delta: event.delta(),
-                        delta_unaccel: event.delta_unaccel(),
-                        utime: event.time(),
-                    },
-                );
-                if locked {
-                    pointer.frame(self);
-                    return;
-                }
-
-                pos += event.delta();
-                // clamp to the nearest output (not their bounding box: monitors of different sizes or offsets leave
-                // corners no output shows, where the cursor would vanish)
-                pos = self.clamp_to_outputs(pos);
-                pos = self.confine_to_game(pos);
-                self.left_game(pos);
-
-                let new_under = self.surface_under(pos);
-                if confined && new_under.as_ref().map(|u| &u.0) != under.as_ref().map(|u| &u.0) {
-                    pointer.frame(self);
-                    return;
-                }
-                self.bar_drag_motion(pos);
-                self.edge_drag_motion(pos);
-                pointer.motion(self, new_under.clone(), &MotionEvent { location: pos, serial, time: event.time_msec() });
-                self.activate_constraint(new_under.as_ref(), pos);
-                pointer.frame(self);
-                self.bar_hover(pos);
-                self.edge_hover(pos);
-                self.hot_corner(pos);
-                self.note_pointer_output();
-            }
+            InputEvent::PointerMotion { event, .. } => self.pointer_by(event.delta(), event.delta_unaccel(), event.time()),
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 // tablets / VM pointers map onto the first monitor (none plugged in: nowhere to go)
                 let Some(output_geo) = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)) else { return };
@@ -123,6 +70,7 @@ impl MistComp {
                 let source = event.source();
                 // wheel binds (SUPER+mouse_down: previous workspace...): one action per notch, the client gets nothing
                 if source == AxisSource::Wheel && event.amount_v120(Axis::Vertical).is_some_and(|v| self.wheel_bind(v)) {
+                    self.dirty = true;
                     return;
                 }
 
@@ -440,16 +388,74 @@ impl MistComp {
             .unwrap_or(pos)
     }
 
+    /// The mouse moved by `delta` (IPC `rel` too): what a real mouse sends, a locked pointer included.
+    pub fn pointer_by(&mut self, delta: Point<f64, Logical>, delta_unaccel: Point<f64, Logical>, utime: u64) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let from = pointer.current_location();
+        let mut pos = from;
+        let under = self.surface_under(pos);
+        let serial = SERIAL_COUNTER.next_serial();
+
+        // a game that locked the pointer only gets relative motion
+        let mut locked = false;
+        let mut confined = false;
+        // a locked game keeps its lock when something (a notification) appears under the pointer
+        let focus = pointer.current_focus().filter(|f| self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|k| smithay::wayland::seat::WaylandFocus::wl_surface(&k).map(|s| *s == *f)).unwrap_or(false));
+        if let Some(surface) = focus.as_ref().or(under.as_ref().map(|u| &u.0)) {
+            with_pointer_constraint(surface, &pointer, |c| {
+                if let Some(c) = c.filter(|c| c.is_active()) {
+                    match &*c {
+                        PointerConstraint::Locked(_) => locked = true,
+                        PointerConstraint::Confined(_) => confined = true,
+                    }
+                }
+            });
+        }
+        pointer.relative_motion(
+            self,
+            under.clone(),
+            &RelativeMotionEvent {
+                delta,
+                delta_unaccel,
+                utime,
+            },
+        );
+        if locked {
+            pointer.frame(self);
+            return;
+        }
+
+        pos += delta;
+        // clamp to the nearest output (not their bounding box: monitors of different sizes or offsets leave
+        // corners no output shows, where the cursor would vanish)
+        pos = self.clamp_to_outputs(pos);
+        pos = self.confine_to_game(pos);
+        self.left_game(pos);
+
+        let new_under = self.surface_under(pos);
+        if confined && new_under.as_ref().map(|u| &u.0) != under.as_ref().map(|u| &u.0) {
+            pointer.frame(self);
+            return;
+        }
+        self.bar_drag_motion(pos);
+        self.edge_drag_motion(pos);
+        pointer.motion(self, new_under.clone(), &MotionEvent { location: pos, serial, time: (utime / 1000) as u32 });
+        self.activate_constraint(new_under.as_ref(), pos);
+        pointer.frame(self);
+        self.bar_hover(pos);
+        self.edge_hover(pos);
+        self.hot_corner(pos);
+        self.note_pointer_output();
+        self.redraw_pointer(from, pos);
+    }
+
     pub fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         let pos = self.confine_to_game(pos);
         self.left_game(pos);
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
         let under = self.surface_under(pos);
-        // the magnified view follows the pointer
-        if self.anim.zoom > 1.0 {
-            self.dirty = true;
-        }
+        let from = pointer.current_location();
         self.bar_drag_motion(pos);
         self.edge_drag_motion(pos);
         pointer.motion(self, under.clone(), &MotionEvent { location: pos, serial, time });
@@ -459,6 +465,18 @@ impl MistComp {
         self.edge_hover(pos);
         self.hot_corner(pos);
         self.note_pointer_output();
+        self.redraw_pointer(from, pos);
+    }
+
+    /// The pointer went from `from` to `to`: the monitors it is drawn on (and magnified, with the zoom on) are
+    /// drawn again; all of them while something is dragged (a window or an icon can reach over any).
+    pub fn redraw_pointer(&mut self, from: Point<f64, Logical>, to: Point<f64, Logical>) {
+        if self.dnd_icon.is_some() || self.seat.get_pointer().is_some_and(|p| p.is_grabbed()) {
+            self.dirty = true;
+        } else if from != to {
+            let on = |o: &&Output| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(from) || g.to_f64().contains(to));
+            self.dirty_outputs.extend(self.space.outputs().filter(on).map(|o| o.name()));
+        }
     }
 
     /// Super held took the pointer off a game's monitor: releasing it then is not "Super alone" (Start).

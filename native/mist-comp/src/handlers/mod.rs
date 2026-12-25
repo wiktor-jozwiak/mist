@@ -67,6 +67,7 @@ impl SeatHandler for MistComp {
         tracing::info!("keyboard focus: {to}");
         set_data_device_focus(dh, seat, client.clone());
         smithay::wayland::selection::primary_selection::set_primary_focus(dh, seat, client);
+        self.x11_active(focused);
     }
 }
 

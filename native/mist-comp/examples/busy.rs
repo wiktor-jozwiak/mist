@@ -6,6 +6,7 @@
 //! new colour each time; BUSY_DAMAGE_AT (x,y) puts it there instead.
 //! BUSY_SUB=1 (tests/t-subinput.sh): a subsurface as large as the window placed below it (a video plane under
 //! a player's controls); prints `enter main` / `enter sub` for the surface the pointer enters.
+//! BUSY_DECO=client|server (tests/t-ownbar.sh): asks for that xdg-decoration mode, prints `deco MODE` as answered.
 use std::{io::Write, os::fd::AsFd, time::Duration};
 
 use wayland_client::{
@@ -13,7 +14,10 @@ use wayland_client::{
     protocol::{wl_buffer, wl_callback, wl_compositor, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface},
     Connection, Dispatch, QueueHandle,
 };
-use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use wayland_protocols::xdg::{
+    decoration::zv1::client::{zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1},
+    shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+};
 
 #[derive(Default)]
 struct App {
@@ -22,6 +26,7 @@ struct App {
     wm: Option<xdg_wm_base::XdgWmBase>,
     sub: Option<wl_subcompositor::WlSubcompositor>,
     seat: Option<wl_seat::WlSeat>,
+    deco: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     main: Option<wl_surface::WlSurface>,
     configured: bool,
     frame_done: bool,
@@ -43,6 +48,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for App {
                 "wl_shm" => app.shm = Some(reg.bind(name, 1, qh, ())),
                 "xdg_wm_base" => app.wm = Some(reg.bind(name, 1, qh, ())),
                 "wl_subcompositor" => app.sub = Some(reg.bind(name, 1, qh, ())),
+                "zxdg_decoration_manager_v1" => app.deco = Some(reg.bind(name, 1, qh, ())),
                 "wl_seat" => app.seat = Some(reg.bind(name, 1, qh, ())),
                 _ => {}
             }
@@ -81,6 +87,14 @@ impl Dispatch<wl_pointer::WlPointer, ()> for App {
         }
     }
 }
+impl Dispatch<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ()> for App {
+    fn event(_: &mut Self, _: &zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1, ev: zxdg_toplevel_decoration_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zxdg_toplevel_decoration_v1::Event::Configure { mode } = ev {
+            println!("deco {:?}", mode.into_result().unwrap());
+        }
+    }
+}
+delegate_noop!(App: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(App: ignore wl_seat::WlSeat);
 delegate_noop!(App: ignore wl_subcompositor::WlSubcompositor);
 delegate_noop!(App: ignore wl_subsurface::WlSubsurface);
@@ -104,6 +118,13 @@ fn main() {
     let top = xs.get_toplevel(&qh, ());
     let id = std::env::var("BUSY_ID").unwrap_or_else(|_| "mist-busy".into());
     let framed = std::env::var("BUSY_FRAME").is_ok_and(|v| v == "1");
+    // before the app id, as some toolkits do
+    if let Ok(want) = std::env::var("BUSY_DECO") {
+        use zxdg_toplevel_decoration_v1::Mode;
+        let d = app.deco.as_ref().unwrap().get_toplevel_decoration(&top, &qh, ());
+        d.set_mode(if want == "client" { Mode::ClientSide } else { Mode::ServerSide });
+        std::mem::forget(d);
+    }
     top.set_title(id.clone());
     top.set_app_id(id);
     surface.commit();

@@ -185,6 +185,7 @@ impl XdgShellHandler for MistComp {
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.decide_bar(&surface, None);
         self.toplevel_info_changed(&surface);
     }
 

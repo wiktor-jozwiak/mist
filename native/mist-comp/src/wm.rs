@@ -669,6 +669,11 @@ impl MistComp {
                 self.apply_output_conf();
                 crate::decor::load_text_scale();
                 self.dirty = true;
+                // `titlebar` lines apply to the open windows too
+                let open: Vec<_> = self.space.elements().chain(self.stash.iter().map(|(w, _)| w)).filter_map(|w| w.toplevel().cloned()).collect();
+                for t in open {
+                    self.decide_bar(&t, None);
+                }
                 // pointer size and reduced motion apply at once
                 crate::anim::set_enabled(self.config.animations);
                 // sticky keys turned off: nothing stays latched
