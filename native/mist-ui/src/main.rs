@@ -85,6 +85,8 @@ mod fuzz;
 mod astro;
 #[path = "../../common/tokens.rs"]
 mod tokens;
+#[path = "../../common/ember.rs"]
+mod ember;
 #[path = "../../common/paths.rs"]
 mod paths;
 #[path = "../../common/presets.rs"]

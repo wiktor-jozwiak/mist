@@ -399,7 +399,6 @@ fn own_photo() -> String {
 // the photo cropped to w x h, premultiplied RGBA (opaque)
 pub fn photo(path: &str, w: u32, h: u32) -> Pixmap {
     let mut pm = Pixmap::new(w, h).unwrap();
-    pm.fill(tiny_skia::Color::from_rgba8(0x0b, 0x0f, 0x18, 255));
     if let Some(im) = image::ImageReader::open(path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.decode().ok()) {
         let im = im.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgba8();
         for (d, s) in pm.data_mut().chunks_exact_mut(4).zip(im.pixels()) {
@@ -408,6 +407,9 @@ pub fn photo(path: &str, w: u32, h: u32) -> Pixmap {
             d[2] = s[2];
             d[3] = 255;
         }
+    } else {
+        // as on the desktop: no such photo, the default one computed
+        pm.data_mut().copy_from_slice(&crate::ember::ember(w, h));
     }
     pm
 }

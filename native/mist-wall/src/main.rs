@@ -23,6 +23,8 @@ macro_rules! println {
 }
 #[path = "../../common/astro.rs"]
 mod astro;
+#[path = "../../common/ember.rs"]
+mod ember;
 #[path = "../../common/paths.rs"]
 mod paths;
 #[path = "../../common/presets.rs"]
@@ -441,11 +443,7 @@ fn decode_photo(path: &str, w: i32, h: i32) -> Vec<u8> {
     let im = image::ImageReader::open(path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.decode().ok());
     match im {
         Some(im) => im.resize_to_fill(w as u32, h as u32, image::imageops::FilterType::Triangle).to_rgba8().into_raw(),
-        None => {
-            let mut v = vec![0u8; (w * h * 4) as usize];
-            v.chunks_exact_mut(4).for_each(|p| p[3] = 255);
-            v
-        }
+        None => ember::ember(w as u32, h as u32), // no such photo: the default one, computed
     }
 }
 

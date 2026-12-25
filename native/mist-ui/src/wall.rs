@@ -68,7 +68,7 @@ fn bin() -> String {
 pub fn render(path: &str, w: u32, h: u32, vignette: bool) -> Vec<u8> {
     let mut out = vec![0u8; (w * h * 4) as usize];
     for px in out.chunks_exact_mut(4) {
-        px[3] = 255; // black under a missing photo (the window colour)
+        px[3] = 255;
     }
     if let Some(im) = image::ImageReader::open(path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.decode().ok()) {
         let im = im.resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgb8();
@@ -76,6 +76,11 @@ pub fn render(path: &str, w: u32, h: u32, vignette: bool) -> Vec<u8> {
             o[0] = i[2];
             o[1] = i[1];
             o[2] = i[0];
+        }
+    } else {
+        // no such photo: the default one, computed (a new install has no photos)
+        for (o, i) in out.chunks_exact_mut(4).zip(crate::ember::ember(w, h).chunks_exact(4)) {
+            o.copy_from_slice(&[i[2], i[1], i[0], 255]);
         }
     }
     if vignette {

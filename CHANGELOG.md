@@ -26,6 +26,15 @@ Less work at rest, and the apps' launchers with a release install.
 - Without a sound server mist-ui asks for one ever more rarely (every 30 s at most; before: several programs started
   every 2 s).
 
+### Fixed
+
+- `mist-try` did not start where no X11 keyboard layout is set: `localectl` prints `(unset)` there, and that was taken
+  for a layout. It now uses `us`. It also finds the binaries in `~/.local/bin` and next to itself again.
+- mist-comp starts with `us` and a warning in the log when `comp.conf` names a keyboard layout that does not exist
+  (before: it crashed).
+- No more black desktop on a new install when the GPU cannot draw the live wallpaper (it needs OpenGL 3.3): the default
+  photo was never part of Mist. A picture like it is now computed on the CPU, also on the lock screen.
+
 ## [0.6.0] - 2026-12-25
 
 Ten new apps, a desktop and a lock screen you can arrange down to the detail, rebuilt Settings, and a quieter bar and
