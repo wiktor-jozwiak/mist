@@ -4,6 +4,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-25
+
+Less work at rest, and the apps' launchers with a release install.
+
+### Added
+
+- The release tarball carries the apps' launchers and icons: `scripts/launchers.sh` puts them into `~/.local/share`,
+  and updates from Settings run it. An update from 0.6.0 is still done by the old updater, so run it once by hand:
+  `~/.local/share/mist/shell/scripts/launchers.sh`.
+
+### Changed
+
+- mist-wall on NVIDIA asks for `egl-wayland2` where it is installed. The 580 driver takes the older platform by
+  itself, with a thread per monitor and two more wake-ups per frame: 125 wake-ups/s before, 25/s now (live scene, two
+  monitors, headless Sway, RTX 4060). Where it does not work, mist-wall starts again with the driver's own choice.
+  `MIST_WALL_EGL1=1` turns this off; `__EGL_EXTERNAL_PLATFORM_CONFIG_*` set by you is respected.
+- The bar is repainted for the CPU, memory and network readings (every 2 s) only when a figure it shows changed. The dock
+  is no longer repainted for them, nor for volume, network, Bluetooth, phone and Do Not Disturb changes.
+- Without a sound server mist-ui asks for one ever more rarely (every 30 s at most; before: several programs started
+  every 2 s).
+
 ## [0.6.0] - 2026-12-25
 
 Ten new apps, a desktop and a lock screen you can arrange down to the detail, rebuilt Settings, and a quieter bar and

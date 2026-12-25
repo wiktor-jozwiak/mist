@@ -1685,6 +1685,32 @@ mod wrap_tests {
     }
 }
 
+const EGL_LIST: &str = "__EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES";
+/// NVIDIA ships two Wayland platforms for its EGL and the 580 driver takes the old one (egl-wayland): a thread per
+/// surface, two wake-ups per frame more (126/s for two monitors, 26/s with egl-wayland2). Where the new one is
+/// installed and nobody chose a platform, this process asks for it. Before any thread and before EGL is loaded.
+fn prefer_egl_wayland2() -> bool {
+    if ["MIST_WALL_EGL1", EGL_LIST, "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS"].iter().any(|k| std::env::var_os(k).is_some()) {
+        // our own choice, kept over the restart with the warm shader cache
+        return std::env::var_os("MIST_WALL_EGL2").is_some();
+    }
+    let dirs = ["/etc/egl/egl_external_platform.d", "/usr/share/egl/egl_external_platform.d"];
+    let Some(f) = dirs.iter().map(|d| format!("{d}/09_nvidia_wayland2.json")).find(|f| std::path::Path::new(f).exists()) else { return false };
+    unsafe {
+        std::env::set_var(EGL_LIST, f);
+        std::env::set_var("MIST_WALL_EGL2", "1");
+    }
+    true
+}
+/// EGL does not start with the platform chosen above: once more with the driver's own choice.
+fn egl_default(what: &str) {
+    use std::os::unix::process::CommandExt;
+    eprintln!("mist-wall: no GPU ({what}) with egl-wayland2, trying the driver's default");
+    let exe = std::env::current_exe().ok().filter(|p| p.exists()).unwrap_or_else(|| "/proc/self/exe".into());
+    let e = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env_remove(EGL_LIST).env_remove("MIST_WALL_EGL2").env("MIST_WALL_EGL1", "1").exec();
+    eprintln!("mist-wall: restart failed: {e}");
+}
+
 fn main() {
     crash::install("mist-wall");
     // decoded photos (4K RGBA = 33 MB) always mmapped and returned on free: glibc's dynamic threshold would
@@ -1695,6 +1721,7 @@ fn main() {
     if std::env::var_os("LP_NUM_THREADS").is_none() {
         unsafe { std::env::set_var("LP_NUM_THREADS", "4") };
     }
+    let forced_egl = prefer_egl_wayland2();
     let Ok(conn) = Connection::connect_to_env() else {
         eprintln!("mist-wall: no Wayland compositor, exiting");
         std::process::exit(0);
@@ -1706,6 +1733,9 @@ fn main() {
     // no usable EGL here (headless/nested test compositor, Mesa picked on NVIDIA): exit 4 = mist-ui shows the
     // photo at once instead of restarting us 5 times (each a panic + backtrace in ui.log)
     let no_gl = |what: &str| -> ! {
+        if forced_egl {
+            egl_default(what);
+        }
         eprintln!("mist-wall: no EGL ({what}), the photo stays");
         std::process::exit(4)
     };
@@ -2120,7 +2150,13 @@ fn init_gl(app: &mut App) {
     }
     // llvmpipe / softpipe: the software path (SOFT)
     let r = unsafe { gl.get_parameter_string(glow::RENDERER) };
-    let soft = std::env::var_os("MIST_WALL_SOFT").is_some() || ["llvmpipe", "softpipe", "SWR"].iter().any(|k| r.contains(k));
+    let soft = ["llvmpipe", "softpipe", "SWR"].iter().any(|k| r.contains(k));
+    // the platform we asked for does not work with this compositor and EGL fell to Mesa on the CPU: the driver's
+    // own choice may still reach the GPU
+    if soft && std::env::var_os("MIST_WALL_EGL2").is_some() {
+        egl_default(&r);
+    }
+    let soft = soft || std::env::var_os("MIST_WALL_SOFT").is_some();
     if soft {
         eprintln!("mist-wall: software GL ({r}): the live scene at half size, 10 fps");
     }
@@ -2238,6 +2274,10 @@ impl LayerShellHandler for App {
         } else {
             let Ok(win) = wayland_egl::WlEglSurface::new(s.layer.wl_surface().id(), w, h) else { return };
             let es = unsafe { self.egl.create_window_surface(self.display, self.config, win.ptr() as khronos_egl::NativeWindowType, None) };
+            // before the first frame only: later the platform is known to work
+            if es.is_err() && self.gl.is_none() && std::env::var_os("MIST_WALL_EGL2").is_some() {
+                egl_default("surface");
+            }
             s.egl_surf = es.ok();
             s.egl_win = Some(win);
         }

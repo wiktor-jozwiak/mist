@@ -3142,7 +3142,9 @@ impl App {
         };
         // the bars and the dock draw only st, hypr, the tray and the popup: these messages touch none of it
         // (with music on, Audio + Players alone redrew both bars and the dock ~8 times a second)
-        let bars_too = !matches!(&m, Msg::Players(..) | Msg::Audio(..) | Msg::Data(..) | Msg::Cursor(..) | Msg::HyprEv(..) | Msg::Note(..) | Msg::Phone2(..) | Msg::Profile(..) | Msg::Battery(..) | Msg::Sys(..) | Msg::NmLine(..) | Msg::BtDevs(..) | Msg::WinThumb(..));
+        let bars_too = !matches!(&m, Msg::Players(..) | Msg::Audio(..) | Msg::Data(..) | Msg::Cursor(..) | Msg::HyprEv(..) | Msg::Note(..) | Msg::Phone2(..) | Msg::Profile(..) | Msg::Battery(..) | Msg::Sys(..) | Msg::NmLine(..) | Msg::BtDevs(..) | Msg::WinThumb(..) | Msg::Stats(..));
+        // on the bar, never in the dock
+        let dock_too = bars_too && !matches!(&m, Msg::Volume(..) | Msg::Net(..) | Msg::Bt(..) | Msg::Phone(..) | Msg::Dnd(..));
         let k: &'static str = match &m {
             Msg::Hypr(..) => "Hypr",
             Msg::Net(..) => "Net",
@@ -3209,10 +3211,14 @@ impl App {
                 self.st.muted = m;
             }
             Msg::Stats(c, mu, mt, rx) => {
-                self.st.cpu = c;
-                self.st.mem = mu;
-                self.st.mem_total = mt;
-                self.st.rx = rx;
+                // every 2 s, and the bar mostly shows none of it: only a figure that is (or was) on a bar repaints
+                // it, never the dock
+                let new = BarState { cpu: c, mem: mu, mem_total: mt, rx, ..self.st.clone() };
+                let old = std::mem::replace(&mut self.st, new);
+                let main = primary_monitor();
+                for b in self.bars.iter_mut().filter(|b| b.name == main) {
+                    b.dirty |= bar::figures(&old, b.stats_open) != bar::figures(&self.st, b.stats_open);
+                }
                 // System + the music card's progress follow the 2 s stats, only while the desktop is bare
                 self.desk.stats = (c, mu, mt, rx);
                 self.desk.net.sample(rx);
@@ -3408,8 +3414,12 @@ impl App {
                 self.dock_rebuild();
             }
         }
-        if bars_too {
+        if dock_too {
             self.mark_all();
+        } else if bars_too {
+            for b in &mut self.bars {
+                b.dirty = true;
+            }
         }
         if island_too {
             self.island_dirty = true;

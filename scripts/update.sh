@@ -128,6 +128,10 @@ install_release() {
     # the guard only when missing, as native/install.sh: a local copy may carry its own fallback
     [ -e "$bin/mist-ui" ] || install -m 755 "$new/bin/mist-ui" "$bin/mist-ui"
     swapping=0
+    # the apps' launchers and icons: the new version works without them, so a failure here undoes nothing
+    if [ -f "$share/scripts/launchers.sh" ]; then
+        MIST_BIN_DIR=$bin sh "$share/scripts/launchers.sh" || echo "the app launchers were not installed" >&2 2>/dev/null || :
+    fi
 }
 
 install_git() {

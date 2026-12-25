@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "mist-comp"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
@@ -1275,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "mist-ui"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "async-io",
  "blocking",
@@ -1297,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "mist-wall"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "blocking",
  "calloop 0.14.5",
