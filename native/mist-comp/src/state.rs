@@ -250,7 +250,12 @@ impl MistComp {
             options: (!options.is_empty()).then(|| options.clone()),
             ..Default::default()
         };
-        let kb = seat.add_keyboard(xkb, 300, 30).unwrap();
+        // a layout xkb does not know (a typo in comp.conf) must not take the whole session down
+        let kb = seat.add_keyboard(xkb, 300, 30).unwrap_or_else(|e| {
+            tracing::warn!("keyboard {layout} {variant}: {e:?}, using us");
+            let us = smithay::input::keyboard::XkbConfig { layout: "us", ..Default::default() };
+            seat.add_keyboard(us, 300, 30).expect("the us keyboard layout (is xkeyboard-config installed?)")
+        });
         if config.numlock {
             kb.set_modifier_state(smithay::input::keyboard::ModifiersState { num_lock: true, ..Default::default() });
         }
