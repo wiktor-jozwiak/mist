@@ -70,6 +70,7 @@ magick -size 1120x140 xc:black -fill white -draw "roundrectangle 0,0 1119,139 18
 i=0
 for k in notif volume rain cal; do
     "$ui" --island-frames "$k" "$w/f/isl-$k" 30 20 >/dev/null 2>&1
+    rm -f "$w/f/isl-$k.000.png" # the pill before its width settles
     for f in "$w"/f/isl-"$k".*.png; do
         magick "$w/islbg.png" "$f" -geometry +280+0 -composite \
             "$w/strip.png" -alpha off -compose CopyOpacity -composite "$(printf '%s/f/island.%03d.png' "$w" "$i")"

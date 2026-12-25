@@ -99,6 +99,14 @@ mist-try
   </tr>
 </table>
 
+<div align="center">
+
+<img src="../img/apps.webp" alt="{{alt_apps}}" width="100%">
+
+<sub>{{sub_apps}}</sub>
+
+</div>
+
 ### {{h_t_themes}}
 
 <img src="../img/themes.webp" alt="{{alt_themes}}" width="100%">

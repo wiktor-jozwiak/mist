@@ -37,7 +37,7 @@ Mist son dos programas, y cada uno funciona sin el otro:
 
 | | Qué es | Dónde funciona |
 |---|---|---|
-| **El entorno** (`mist-ui`, `mist-wall`) | barra, dock, Dynamic Island, widgets del escritorio, buscador, centro de control, notificaciones, pantalla de bloqueo, agente polkit, un gestor de archivos y un reproductor de vídeo, en un solo proceso | Hyprland, mist-comp o [una ventana](#2-pruébalo-en-una-ventana) en el escritorio que ya usas |
+| **El entorno** (`mist-ui`, `mist-wall`) | barra, dock, Dynamic Island, widgets del escritorio, buscador, centro de control, notificaciones, pantalla de bloqueo, agente polkit, en un solo proceso; además, un gestor de archivos, un reproductor de vídeo y diez aplicaciones pequeñas | Hyprland, mist-comp o [una ventana](#2-pruébalo-en-una-ventana) en el escritorio que ya usas |
 | **El compositor** ([`mist-comp`](#mist-comp)) | un compositor Wayland sobre Smithay, con su propia pantalla de inicio de sesión | una sesión propia, junto a Hyprland |
 
 El aspecto se inspira en macOS a propósito; por debajo es un escritorio Linux.
@@ -56,11 +56,14 @@ mist-try
 
 Todo el escritorio en una ventana sobre el que ya usas; ciérrala y no queda nada. Paquete de Arch y dependencias: [Instalación](#instalación).
 
-## Novedades de 0.5.0
+## Novedades de 0.6.0
 
-- **Emparejamiento Bluetooth** con PIN o código y **unidades USB** en Mist Files.
-- **Actualizaciones desde Ajustes**: un clic instala una versión nueva, con vuelta atrás.
-- **46 fondos animados**, casi todos redibujados: paisajes, cuentos, escenas nocturnas.
+- **Diez aplicaciones nuevas:** Fotos, Documentos, Anotar, Notas, Reloj, Calculadora, Monitor del sistema, Uso del disco, Grabadora, Espejo.
+- **Escritorio y pantalla de bloqueo a tu gusto:** colocación libre, diez estilos listos para cada uno, vista previa en vivo con deshacer.
+- **Ajustes rehechos:** cada página en la barra lateral, y la búsqueda abre la página en la fila correcta.
+- **Barra e isla más tranquilas:** los iconos aparecen cuando importan y nada repite el reloj del escritorio.
+
+Todo lo demás: [CHANGELOG.md](../../CHANGELOG.md) (en inglés).
 
 ## Recorrido
 
@@ -74,14 +77,17 @@ Todo el escritorio en una ventana sobre el que ya usas; ciérrala y no queda nad
 
 </div>
 
-- **Barra y dock:** aplicación activa, bandeja del sistema, red, Bluetooth, sonido, CPU y memoria; aplicaciones
-  fijadas y abiertas, con ampliación y miniaturas en vivo de las ventanas.
+- **Barra y dock:** aplicación activa, bandeja del sistema, red y sonido; Bluetooth, el teléfono y la carga del sistema
+  solo cuando importan. Aplicaciones fijadas y abiertas, con ampliación y miniaturas en vivo de las ventanas.
 - **Reloj y tarjetas de cristal:** tiempo, preparación de Garmin, carrera, música, calendario, sistema, relojes
   del mundo, notas con tareas, Sol y Luna, marco de fotos, baterías de dispositivos. Las tarjetas de Garmin muestran
   tus datos de Garmin Connect desde un archivo SQLite local y siguen ocultas hasta que inicies sesión una vez
   ([guía](../guides/garmin.md)).
-- **Isla:** un clic en la píldora abre su tarjeta y otro la cierra. Un error en un archivo de configuración se
-  avisa ahí, con la línea y la columna.
+- **Tu disposición:** hasta 8 tarjetas, en fila o colocadas libremente, con diez estilos listos o tus propios colores,
+  esquinas, sombras y tipo de letra del reloj. Un escritorio entero se puede guardar como conjunto.
+- **Isla:** un clic en la píldora abre su tarjeta y otro la cierra. Cuenta atrás hasta el próximo evento y muestra
+  cuánto dura una grabación de pantalla (un clic la detiene). Un error en un archivo de configuración se avisa ahí, con
+  la línea y la columna.
 
 ### Tiempo y fondos animados
 
@@ -112,7 +118,7 @@ El [tiempo](https://open-meteo.com) viene de Open-Meteo, sin cuenta.
 </table>
 
 Además: selector de aplicaciones, centro de notificaciones, historial del portapapeles, selector de emoji, menú de
-sesión, ajuste de ventanas al estilo de Windows 11 (`Super + Z`), pantalla de bloqueo con PAM y capturas sobre la
+sesión, ajuste de ventanas al estilo de Windows 11 (`Super + Z`), pantalla de bloqueo con PAM, con fondo y disposición propios, y capturas sobre la
 pantalla congelada, con OCR y cuentagotas.
 
 ### Aplicaciones
@@ -121,9 +127,17 @@ pantalla congelada, con OCR y cuentagotas.
   <tr>
     <td width="33%" align="center"><img src="../img/panels/files.webp" alt="Mist Files: una carpeta en la vista de detalles" width="100%"><br><sub><b>Mist Files</b>: pestañas, vistas previas, búsqueda inteligente, unidades USB; también el selector de archivos de todas las aplicaciones</sub></td>
     <td width="33%" align="center"><img src="../img/panels/player.webp" alt="Mist Player: los controles sobre un vídeo" width="100%"><br><sub><b>Mist Player</b> sobre libmpv: capítulos, pistas, MPRIS, imagen en imagen</sub></td>
-    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="Ajustes, la página Personalización" width="100%"><br><sub><b>Ajustes</b>: todas las opciones en una ventana, aplicadas al momento</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="Ajustes, la página Escritorio y widgets con su vista previa en vivo" width="100%"><br><sub><b>Ajustes</b>: todas las opciones en una ventana, aplicadas al momento, con vista previa del escritorio en vivo</sub></td>
   </tr>
 </table>
+
+<div align="center">
+
+<img src="../img/apps.webp" alt="Seis de las aplicaciones pequeñas: Fotos, Anotar, Documentos, Notas, Reloj y Calculadora" width="100%">
+
+<sub>Seis de las diez aplicaciones pequeñas; las demás son Monitor del sistema, Uso del disco, Grabadora y Espejo</sub>
+
+</div>
 
 ### Temas
 
@@ -147,6 +161,11 @@ Mist sustituye el montón habitual de programas sueltos:
 |---|---|
 | demonio de notificaciones, agente polkit, bloqueo de pantalla, demonio de inactividad | los cuatro en el shell |
 | gestor de archivos, reproductor de vídeo, aplicación de ajustes | Mist Files, Mist Player, Ajustes |
+| un visor de imágenes, un lector de PDF, un editor de capturas | Fotos, Documentos (necesita poppler), Anotar |
+| una calculadora, un monitor del sistema | Calculadora, Monitor del sistema |
+| un editor de texto, un reloj con alarmas, un analizador de disco | Notas, Reloj, Uso del disco |
+| una grabadora de voz, una aplicación de cámara | Grabadora, Espejo |
+| `pavucontrol` para puertos y perfiles de dispositivos | la página de sonido del centro de control |
 | un agente de Bluetooth | emparejamiento con PIN o código en un diálogo (teclados, teléfonos, auriculares antiguos) |
 | un montador automático de USB | memorias USB, tarjetas SD y discos en Files: clic para montar, botón para expulsar (cifrados aún no) |
 | una aplicación para el teléfono | KDE Connect: batería, notificaciones, SMS, contactos, llamadas en la isla (ADB como alternativa) |
@@ -218,7 +237,7 @@ de Mist funcionen sin cambios. Es experimental y es la sesión diaria del autor 
   cristal bajo ventanas y paneles translúcidos, Overview (`Super + O`), una lupa, cambio de escritorio que
   sigue a los dedos, Win + D muestra el escritorio.
 - **No hace el trabajo que puede evitar:** un monitor solo se redibuja si algo cambió en él; el cristal solo
-  se vuelve a desenfocar si algo detrás se movió; una ventana tapada recibe un fotograma por segundo en lugar
+  se vuelve a desenfocar si algo detrás se movió; un movimiento del ratón solo afecta al monitor en el que está; una ventana tapada recibe un fotograma por segundo en lugar
   de sesenta.
 - **Sesión:** DRM / KMS mediante logind, conexión de monitores en caliente, VRR, explicit sync, XWayland,
   compartir pantalla mediante el portal, unos 45 protocolos. Tras un fallo las ventanas vuelven a sus

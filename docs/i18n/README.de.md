@@ -37,7 +37,7 @@ Mist besteht aus zwei Programmen, und jedes funktioniert ohne das andere:
 
 | | Was es ist | Wo es läuft |
 |---|---|---|
-| **Die Shell** (`mist-ui`, `mist-wall`) | Leiste, Dock, Dynamic Island, Desktop-Widgets, Suche, Kontrollzentrum, Benachrichtigungen, Sperrbildschirm, Polkit-Agent, ein Dateimanager und ein Videoplayer, in einem Prozess | Hyprland, mist-comp oder [ein Fenster](#2-in-einem-fenster-ausprobieren) auf dem Desktop, den du schon benutzt |
+| **Die Shell** (`mist-ui`, `mist-wall`) | Leiste, Dock, Dynamic Island, Desktop-Widgets, Suche, Kontrollzentrum, Benachrichtigungen, Sperrbildschirm, Polkit-Agent, in einem Prozess; dazu ein Dateimanager, ein Videoplayer und zehn kleine Apps | Hyprland, mist-comp oder [ein Fenster](#2-in-einem-fenster-ausprobieren) auf dem Desktop, den du schon benutzt |
 | **Der Compositor** ([`mist-comp`](#mist-comp)) | ein Wayland-Compositor auf Smithay, mit eigenem Anmeldebildschirm | eine eigene Sitzung, neben Hyprland |
 
 Das Aussehen lehnt sich bewusst an macOS an; darunter ist es ein Linux-Desktop.
@@ -56,11 +56,14 @@ mist-try
 
 Der ganze Desktop in einem Fenster auf deinem jetzigen; Fenster zu, und nichts bleibt zurück. Arch-Paket und Abhängigkeiten: [Installation](#installation).
 
-## Neu in 0.5.0
+## Neu in 0.6.0
 
-- **Bluetooth-Kopplung** mit PIN oder Code und **USB-Laufwerke** in Mist Files.
-- **Updates aus den Einstellungen**: ein Klick installiert ein neues Release, mit Rückweg.
-- **46 Live-Hintergründe**, die meisten neu gezeichnet: Landschaften, Märchen, Nachtszenen.
+- **Zehn neue Apps:** Fotos, Dokumente, Markierung, Notizen, Uhr, Rechner, Systemmonitor, Speicherbelegung, Rekorder, Spiegel.
+- **Eigener Desktop und Sperrbildschirm:** freie Anordnung, je zehn fertige Stile, Live-Vorschau mit Rückgängig.
+- **Einstellungen neu gebaut:** jede Seite in der Seitenleiste, und die Suche öffnet die Seite an der richtigen Zeile.
+- **Ruhigere Leiste und Island:** Symbole erscheinen, wenn sie wichtig sind, und nichts wiederholt die Desktop-Uhr.
+
+Alles Weitere: [CHANGELOG.md](../../CHANGELOG.md) (Englisch).
 
 ## Rundgang
 
@@ -74,12 +77,15 @@ Der ganze Desktop in einem Fenster auf deinem jetzigen; Fenster zu, und nichts b
 
 </div>
 
-- **Leiste und Dock:** aktive App, System-Tray, Netzwerk, Bluetooth, Ton, CPU und Speicher; angeheftete und
-  laufende Apps mit Vergrößerung und Live-Vorschau der Fenster.
+- **Leiste und Dock:** aktive App, System-Tray, Netzwerk und Ton; Bluetooth, Telefon und Systemlast nur dann, wenn
+  sie wichtig sind. Angeheftete und laufende Apps mit Vergrößerung und Live-Vorschau der Fenster.
 - **Uhr und Glaskarten:** Wetter, Garmin-Readiness, Laufen, Musik, Kalender, System, Weltzeituhren, Notizen mit
   Aufgaben, Sonne und Mond, Fotorahmen, Akkus der Geräte. Die Garmin-Karten zeigen deine Garmin-Connect-Daten aus
   einer lokalen SQLite-Datei und bleiben verborgen, bis du dich einmal anmeldest ([Anleitung](../guides/garmin.md)).
-- **Island:** Ein Klick auf die Pille öffnet ihre Karte, ein zweiter schließt sie. Ein Fehler in einer
+- **Eigene Anordnung:** bis zu 8 Karten, in einer Reihe oder frei platziert, zehn fertige Stile oder eigene Farben,
+  Ecken, Schatten und Schrift der Uhr. Ganze Desktops lassen sich als Sets speichern.
+- **Island:** Ein Klick auf die Pille öffnet ihre Karte, ein zweiter schließt sie. Sie zählt bis zum nächsten Termin
+  herunter und zeigt, wie lange eine Bildschirmaufnahme läuft (Klick beendet sie). Ein Fehler in einer
   Konfigurationsdatei wird dort gemeldet, mit Zeile und Spalte.
 
 ### Wetter und Live-Hintergründe
@@ -111,7 +117,7 @@ Das [Wetter](https://open-meteo.com) kommt von Open-Meteo, ohne Konto.
 </table>
 
 Außerdem: App-Umschalter, Benachrichtigungszentrale, Zwischenablage-Verlauf, Emoji-Auswahl, Sitzungsmenü,
-Fensteranordnung wie in Windows 11 (`Super + Z`), Sperrbildschirm über PAM und Screenshots auf eingefrorenem
+Fensteranordnung wie in Windows 11 (`Super + Z`), Sperrbildschirm über PAM mit eigenem Hintergrund und Aufbau und Screenshots auf eingefrorenem
 Bildschirm mit OCR und Farbpipette.
 
 ### Apps
@@ -120,9 +126,17 @@ Bildschirm mit OCR und Farbpipette.
   <tr>
     <td width="33%" align="center"><img src="../img/panels/files.webp" alt="Mist Files: ein Ordner in der Detailansicht" width="100%"><br><sub><b>Mist Files</b>: Tabs, Vorschau, smarte Suche, USB-Laufwerke; auch der Dateidialog jeder App</sub></td>
     <td width="33%" align="center"><img src="../img/panels/player.webp" alt="Mist Player: die Bedienelemente über einem Video" width="100%"><br><sub><b>Mist Player</b> mit libmpv: Kapitel, Spuren, MPRIS, Bild-in-Bild</sub></td>
-    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="Einstellungen, die Seite Personalisierung" width="100%"><br><sub><b>Einstellungen</b>: alle Optionen in einem Fenster, sofort angewendet</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="Einstellungen, die Seite Desktop und Widgets mit Live-Vorschau" width="100%"><br><sub><b>Einstellungen</b>: alle Optionen in einem Fenster, sofort angewendet, mit Live-Vorschau des Desktops</sub></td>
   </tr>
 </table>
+
+<div align="center">
+
+<img src="../img/apps.webp" alt="Sechs der kleinen Apps: Fotos, Markierung, Dokumente, Notizen, Uhr und Rechner" width="100%">
+
+<sub>Sechs der zehn kleinen Apps; die übrigen sind Systemmonitor, Speicherbelegung, Rekorder und Spiegel</sub>
+
+</div>
 
 ### Themes
 
@@ -146,6 +160,11 @@ Mist ersetzt den üblichen Stapel einzelner Programme:
 |---|---|
 | Benachrichtigungsdienst, Polkit-Agent, Sperrprogramm, Leerlaufdienst | alle vier in der Shell |
 | Dateimanager, Videoplayer, Einstellungs-App | Mist Files, Mist Player, Einstellungen |
+| Bildbetrachter, PDF-Reader, Screenshot-Editor | Fotos, Dokumente (braucht poppler), Markierung |
+| Taschenrechner, Systemmonitor | Rechner, Systemmonitor |
+| Texteditor, Uhr mit Weckern, Speicherplatz-Analyse | Notizen, Uhr, Speicherbelegung |
+| Diktiergerät, Webcam-App | Rekorder, Spiegel |
+| `pavucontrol` für Anschlüsse und Geräteprofile | die Tonseite im Kontrollzentrum |
 | Bluetooth-Agent | Koppeln mit PIN oder Code in einem Dialog (Tastaturen, Telefone, ältere Headsets) |
 | USB-Automounter | USB-Sticks, SD-Karten und Platten in Files: Klick bindet ein, Knopf wirft aus (verschlüsselte noch nicht) |
 | Telefon-Begleiter | KDE Connect: Akku, Benachrichtigungen, SMS, Kontakte, Anrufe in der Island (ADB als Ersatz) |
@@ -217,7 +236,7 @@ funktionieren. Er ist experimentell und neben Hyprland die tägliche Sitzung des
   durchscheinenden Fenstern und Panels, Overview (`Super + O`), eine Lupe, Arbeitsflächenwechsel, der den
   Fingern folgt, Win + D zeigt den Desktop.
 - **Spart sich, was er auslassen kann:** Ein Monitor zeichnet nur neu, wenn sich darauf etwas geändert hat;
-  das Glas wird nur neu weichgezeichnet, wenn sich dahinter etwas bewegt hat; ein verdecktes Fenster bekommt
+  das Glas wird nur neu weichgezeichnet, wenn sich dahinter etwas bewegt hat; eine Mausbewegung betrifft nur den Monitor, auf dem sie stattfindet; ein verdecktes Fenster bekommt
   ein Bild pro Sekunde statt sechzig.
 - **Sitzung:** DRM / KMS über logind, Hotplug, VRR, Explicit Sync, XWayland, Bildschirmfreigabe über das Portal,
   etwa 45 Protokolle. Nach einem Absturz kommen die Fenster auf ihre Arbeitsflächen zurück;
