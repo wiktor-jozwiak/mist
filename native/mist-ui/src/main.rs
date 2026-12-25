@@ -576,6 +576,7 @@ fn main() {
     }
     let mut app = app::App::new(&globals, &qh, req_tx, test, phone, ntx, mdtx);
     app.tx = Some(tx.clone());
+    app.dock.tx = Some(tx.clone());
     lh.insert_source(rx, |e, _, app: &mut app::App| {
         if let channel::Event::Msg(m) = e {
             app.on_msg(m);

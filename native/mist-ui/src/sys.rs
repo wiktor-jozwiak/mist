@@ -80,6 +80,8 @@ pub enum Msg {
     ShotFrozen(String, String, bool),
     // a window thumbnail for the dock's window picker (wincap.rs): address, image
     WinThumb(String, tiny_skia::Pixmap),
+    // mistd has drawn an icon tile the dock asked for
+    Tile,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

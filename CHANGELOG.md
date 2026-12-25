@@ -22,6 +22,7 @@ Less work at rest, and the apps' launchers with a release install.
   `MIST_WALL_EGL1=1` turns this off; `__EGL_EXTERNAL_PLATFORM_CONFIG_*` set by you is respected.
 - The bar is repainted for the CPU, memory and network readings (every 2 s) only when a figure it shows changed. The dock
   is no longer repainted for them, nor for volume, network, Bluetooth, phone and Do Not Disturb changes.
+  A newly drawn icon tile repaints it by itself, and `mistd tiles` no longer stays behind as a zombie process.
 - Without a sound server mist-ui asks for one ever more rarely (every 30 s at most; before: several programs started
   every 2 s).
 

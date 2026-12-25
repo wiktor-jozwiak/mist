@@ -3136,13 +3136,13 @@ impl App {
         // the island draws none of these (its frame is ~0.1-0.5 ms): Stats alone came every 2 s, the same Audio
         // state again on every pactl stream event; Hypr only for fullscreen (checked in its arm)
         let island_too = match &m {
-            Msg::Stats(..) | Msg::Tray(..) | Msg::Pins | Msg::Cursor(..) | Msg::Wall(..) | Msg::WinThumb(..) | Msg::Lock | Msg::IdleCfg | Msg::Polkit(..) | Msg::BtAgent(..) | Msg::Net(..) | Msg::Bt(..) | Msg::Hypr(..) => false,
+            Msg::Stats(..) | Msg::Tray(..) | Msg::Pins | Msg::Cursor(..) | Msg::Wall(..) | Msg::WinThumb(..) | Msg::Tile | Msg::Lock | Msg::IdleCfg | Msg::Polkit(..) | Msg::BtAgent(..) | Msg::Net(..) | Msg::Bt(..) | Msg::Hypr(..) => false,
             Msg::Audio(a) => *a != self.island.audio,
             _ => true,
         };
         // the bars and the dock draw only st, hypr, the tray and the popup: these messages touch none of it
         // (with music on, Audio + Players alone redrew both bars and the dock ~8 times a second)
-        let bars_too = !matches!(&m, Msg::Players(..) | Msg::Audio(..) | Msg::Data(..) | Msg::Cursor(..) | Msg::HyprEv(..) | Msg::Note(..) | Msg::Phone2(..) | Msg::Profile(..) | Msg::Battery(..) | Msg::Sys(..) | Msg::NmLine(..) | Msg::BtDevs(..) | Msg::WinThumb(..) | Msg::Stats(..));
+        let bars_too = !matches!(&m, Msg::Players(..) | Msg::Audio(..) | Msg::Data(..) | Msg::Cursor(..) | Msg::HyprEv(..) | Msg::Note(..) | Msg::Phone2(..) | Msg::Profile(..) | Msg::Battery(..) | Msg::Sys(..) | Msg::NmLine(..) | Msg::BtDevs(..) | Msg::WinThumb(..) | Msg::Tile | Msg::Stats(..));
         // on the bar, never in the dock
         let dock_too = bars_too && !matches!(&m, Msg::Volume(..) | Msg::Net(..) | Msg::Bt(..) | Msg::Phone(..) | Msg::Dnd(..));
         let k: &'static str = match &m {
@@ -3180,6 +3180,7 @@ impl App {
             Msg::Shot(..) => "Shot",
             Msg::ShotFrozen(..) => "ShotFrozen",
             Msg::WinThumb(..) => "WinThumb",
+            Msg::Tile => "Tile",
         };
         DRAWS.with(|d| *d.borrow_mut().entry(k).or_insert(0) += 1);
         match m {
@@ -3272,6 +3273,11 @@ impl App {
                     let _ = std::fs::remove_file(f);
                 }
             },
+            Msg::Tile => {
+                if let Some(d) = &mut self.dock_surf {
+                    d.dirty = true;
+                }
+            }
             Msg::WinThumb(a, pm) => {
                 if let Some(p) = self.pane.as_mut() {
                     if p.p.as_winpick().map(|w| w.thumb(a, pm)).unwrap_or(false) {

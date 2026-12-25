@@ -8,8 +8,10 @@ bin=${MIST_BIN_DIR:-$HOME/.local/bin}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps"
 cp "$native"/assets/icons/hicolor/scalable/apps/mist-*.svg "$data/icons/hicolor/scalable/apps/"
+# the path as sed's replacement text: \, & and the separator | taken literally
+exe=$(printf '%s\n' "$bin/mist-ui-bin" | sed 's/[\\&|]/\\&/g')
 for f in "$native"/dist/applications/*.desktop; do
-    sed "s|^Exec=mist-ui-bin|Exec=$bin/mist-ui-bin|" "$f" >"$data/applications/${f##*/}"
+    sed "s|^Exec=mist-ui-bin|Exec=$exe|" "$f" >"$data/applications/${f##*/}"
 done
 # the dock's old tiles of these apps are dropped, so it draws the new icons
 rm -f "$HOME"/.cache/mist/tiles/mist-*.png

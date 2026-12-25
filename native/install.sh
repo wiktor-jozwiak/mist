@@ -37,4 +37,4 @@ ls -l "$HOME/.local/bin/mist-comp"
 # mist-try: the whole desktop in a window on the current one
 install -m 755 mist-comp/session/mist-try "$HOME/.local/bin/mist-try"
 # the apps' launchers and icons: Exec points at this install
-../scripts/launchers.sh
+MIST_BIN_DIR=$bin ../scripts/launchers.sh
