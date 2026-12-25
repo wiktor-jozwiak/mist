@@ -6,6 +6,7 @@
 // "mist-desktop-card" (no blur: the weather card's text over its sky, wxcard.rs). The sky itself is drawn
 // by mist-wall in a Background surface under the card; this writes where ($XDG_RUNTIME_DIR/mist/sky.json).
 use crate::anim::{Anim, Ease};
+use crate::desklook::{acc, cur, ink, look, with, Body, Edge, Layout, Look};
 use crate::gfx::{Canvas, Rgba};
 use crate::glass::Glass;
 use crate::text::{Style, Text};
@@ -31,8 +32,8 @@ pub const CARD_PAD: f32 = 40.0; // the weather card's window: room for its shado
 // card palette: shades of white + one accent (teal) + one warning (amber); red only when really bad
 pub const FG: Rgba = Rgba(244.0 / 255.0, 247.0 / 255.0, 251.0 / 255.0, 0.97);
 pub const FG2: Rgba = Rgba(222.0 / 255.0, 230.0 / 255.0, 242.0 / 255.0, 0.86);
-pub const MUTED: Rgba = Rgba(206.0 / 255.0, 216.0 / 255.0, 232.0 / 255.0, 0.86);
-pub const FAINT: Rgba = Rgba(196.0 / 255.0, 208.0 / 255.0, 226.0 / 255.0, 0.80);
+pub const MUTED: Rgba = Rgba(206.0 / 255.0, 216.0 / 255.0, 232.0 / 255.0, 0.96);
+pub const FAINT: Rgba = Rgba(196.0 / 255.0, 208.0 / 255.0, 226.0 / 255.0, 0.92);
 pub const ACC: Rgba = Rgba::rgb8(0x8a, 0xd6, 0xd0, 1.0);
 pub const WARN: Rgba = Rgba::rgb8(0xec, 0xc4, 0x8e, 1.0);
 pub const BAD: Rgba = Rgba::rgb8(0xee, 0x95, 0xa3, 1.0);
@@ -45,7 +46,7 @@ const RAISED: Rgba = Rgba(3.0 / 255.0, 6.0 / 255.0, 12.0 / 255.0, 0.30);
 pub fn level(v: Option<f64>) -> Rgba {
     match v {
         None => MUTED,
-        Some(v) if v >= 50.0 => ACC,
+        Some(v) if v >= 50.0 => acc(),
         Some(v) if v >= 25.0 => WARN,
         _ => BAD,
     }
@@ -102,7 +103,8 @@ pub fn text(c: &mut Canvas, t: &mut Text, x: f32, y: f32, s: &str, sty: &Style, 
     };
     let sh = t.shape(&s, sty);
     let cy = y + (sh.ascent + sh.descent) / 2.0;
-    if raised {
+    // dark letters on a light card cast no shadow
+    if raised && !cur().dark {
         c.text(t, x, cy + 1.0, &s, sty, RAISED.alpha(col.3.min(1.0)));
     }
     c.text(t, x, cy, &s, sty, col)
@@ -129,7 +131,7 @@ pub fn fill_rad(c: &mut Canvas, path: &tiny_skia::Path, cx: f32, cy: f32, r: f32
     c.pm.fill_path(path, &paint, FillRule::Winding, Transform::identity(), None);
 }
 pub fn rect(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, col: Rgba) {
-    c.rrect(x, y, w, h, r, col);
+    c.rrect(x, y, w, h, r, ink(col));
 }
 pub fn border(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, bw: f32, col: Rgba) {
     // a QML Rectangle border: inside the rect
@@ -139,7 +141,7 @@ pub fn border(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, bw: f32, c
     pb.push_path(&i);
     let Some(p) = pb.finish() else { return };
     let mut paint = Paint::default();
-    paint.set_color(skia(col));
+    paint.set_color(skia(ink(col)));
     paint.anti_alias = true;
     c.pm.fill_path(&p, &paint, FillRule::EvenOdd, Transform::identity(), None);
 }
@@ -148,56 +150,87 @@ pub fn circle(c: &mut Canvas, cx: f32, cy: f32, r: f32, col: Rgba) {
 }
 pub fn stroke(c: &mut Canvas, p: &tiny_skia::Path, w: f32, col: Rgba, round: bool) {
     let mut paint = Paint::default();
-    paint.set_color(skia(col));
+    paint.set_color(skia(ink(col)));
     paint.anti_alias = true;
     let s = tiny_skia::Stroke { width: w, line_cap: if round { tiny_skia::LineCap::Round } else { tiny_skia::LineCap::Butt }, ..Default::default() };
     c.pm.stroke_path(p, &paint, &s, Transform::identity(), None);
 }
 
 // MultiEffect drop shadow of a layer: blurred alpha (3 box passes ~ gaussian `sigma`), tinted, offset
+#[cfg(test)]
 pub fn drop_shadow(src: &Pixmap, sigma: f32, col: Rgba, opacity: f32, dx: i32, dy: i32) -> Pixmap {
-    let (w, h) = (src.width() as usize, src.height() as usize);
-    let mut a: Vec<f32> = src.data().chunks_exact(4).map(|p| p[3] as f32).collect();
-    let r = sigma.round().max(1.0) as usize;
-    let mut tmp = vec![0f32; w.max(h)];
-    for _ in 0..3 {
-        for y in 0..h {
-            box_line(&mut a[y * w..(y + 1) * w], 1, r, &mut tmp);
-        }
-        for x in 0..w {
-            // column: gather, blur, scatter
-            let mut col: Vec<f32> = (0..h).map(|y| a[y * w + x]).collect();
-            box_line(&mut col, 1, r, &mut tmp);
-            for y in 0..h {
-                a[y * w + x] = col[y];
-            }
-        }
-    }
-    let mut out = Pixmap::new(w as u32, h as u32).unwrap();
-    let k = col.3 * opacity / 255.0;
-    let d = out.data_mut();
-    for y in 0..h as i32 {
-        let sy = y - dy;
-        if sy < 0 || sy >= h as i32 {
-            continue;
-        }
-        for x in 0..w as i32 {
-            let sx = x - dx;
-            if sx < 0 || sx >= w as i32 {
-                continue;
-            }
-            let al = (a[sy as usize * w + sx as usize] * k).clamp(0.0, 1.0);
-            if al <= 0.0 {
-                continue;
-            }
-            let i = (y as usize * w + x as usize) * 4;
-            d[i] = (col.0 * al * 255.0) as u8;
-            d[i + 1] = (col.1 * al * 255.0) as u8;
-            d[i + 2] = (col.2 * al * 255.0) as u8;
-            d[i + 3] = (al * 255.0) as u8;
-        }
+    let mut out = Pixmap::new(src.width(), src.height()).unwrap();
+    if let Some((sh, x, y)) = shadow_part(src, sigma, col, opacity, dx, dy) {
+        out.draw_pixmap(x, y, sh.as_ref(), &PixmapPaint { blend_mode: tiny_skia::BlendMode::Source, ..Default::default() }, Transform::identity(), None);
     }
     out
+}
+// the box around every pixel with any alpha (x, y, w, h); None: nothing there
+pub fn alpha_box(p: &Pixmap) -> Option<(usize, usize, usize, usize)> {
+    let w = p.width() as usize;
+    let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
+    for (y, row) in p.data().chunks_exact(w * 4).enumerate() {
+        let Some(a) = row.chunks_exact(4).position(|p| p[3] > 0) else { continue };
+        let b = row.chunks_exact(4).rposition(|p| p[3] > 0).unwrap_or(a);
+        (x0, x1, y0, y1) = (x0.min(a), x1.max(b + 1), y0.min(y), y + 1);
+    }
+    (x1 > 0).then(|| (x0, y0, x1 - x0, y1 - y0))
+}
+// draw_pixmap without the empty part: a line of text lies on a layer as wide as the screen
+pub fn put(c: &mut Pixmap, p: &Pixmap, x: i32, y: i32) {
+    let Some((bx, by, bw, bh)) = alpha_box(p) else { return };
+    let part = tiny_skia::IntRect::from_xywh(bx as i32, by as i32, bw as u32, bh as u32).and_then(|r| p.clone_rect(r));
+    if let Some(part) = part {
+        c.draw_pixmap(x + bx as i32, y + by as i32, part.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    }
+}
+// the shadow and where it goes in the layer: only the part it reaches is blurred (three passes of r each way)
+fn shadow_part(src: &Pixmap, sigma: f32, col: Rgba, opacity: f32, dx: i32, dy: i32) -> Option<(Pixmap, i32, i32)> {
+    let (fw, fh) = (src.width() as usize, src.height() as usize);
+    let r = sigma.round().max(1.0) as usize;
+    let (bx, by, bw, bh) = alpha_box(src)?;
+    let (x0, y0) = (bx.saturating_sub(3 * r), by.saturating_sub(3 * r));
+    let (w, h) = ((bx + bw + 3 * r).min(fw) - x0, (by + bh + 3 * r).min(fh) - y0);
+    let data = src.data();
+    let mut a: Vec<f32> = Vec::with_capacity(w * h);
+    for y in y0..y0 + h {
+        a.extend(data[(y * fw + x0) * 4..(y * fw + x0 + w) * 4].chunks_exact(4).map(|p| p[3] as f32));
+    }
+    let mut tmp = vec![0f32; w];
+    let mut b = vec![0f32; w * h];
+    for _ in 0..3 {
+        for row in a.chunks_exact_mut(w) {
+            box_line(row, 1, r, &mut tmp);
+        }
+        // the columns all at once, a row at a time
+        let win = (2 * r + 1) as f32;
+        tmp.iter_mut().for_each(|v| *v = 0.0);
+        for row in a.chunks_exact(w).take(r + 1) {
+            tmp.iter_mut().zip(row).for_each(|(s, v)| *s += v);
+        }
+        for y in 0..h {
+            b[y * w..(y + 1) * w].iter_mut().zip(&tmp).for_each(|(o, s)| *o = s / win);
+            if y + r + 1 < h {
+                tmp.iter_mut().zip(&a[(y + r + 1) * w..]).for_each(|(s, v)| *s += v);
+            }
+            if y >= r {
+                tmp.iter_mut().zip(&a[(y - r) * w..]).for_each(|(s, v)| *s -= v);
+            }
+        }
+        std::mem::swap(&mut a, &mut b);
+    }
+    let mut out = Pixmap::new(w as u32, h as u32)?;
+    let k = col.3 * opacity / 255.0;
+    for (d, a) in out.data_mut().chunks_exact_mut(4).zip(&a) {
+        let al = (a * k).clamp(0.0, 1.0);
+        if al > 0.0 {
+            d[0] = (col.0 * al * 255.0) as u8;
+            d[1] = (col.1 * al * 255.0) as u8;
+            d[2] = (col.2 * al * 255.0) as u8;
+            d[3] = (al * 255.0) as u8;
+        }
+    }
+    Some((out, x0 as i32 + dx, y0 as i32 + dy))
 }
 fn box_line(v: &mut [f32], _stride: usize, r: usize, tmp: &mut [f32]) {
     let n = v.len();
@@ -223,9 +256,11 @@ fn box_line(v: &mut [f32], _stride: usize, r: usize, tmp: &mut [f32]) {
 }
 // layer + its shadow onto the canvas at (x, y)
 pub fn put_with_shadow(c: &mut Canvas, layer: &Pixmap, x: i32, y: i32, sigma: f32, col: Rgba, opacity: f32, dy: i32) {
-    let sh = drop_shadow(layer, sigma, col, opacity, 0, dy);
-    c.pm.draw_pixmap(x, y, sh.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-    c.pm.draw_pixmap(x, y, layer.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    // (the layer cuts its shadow off at its own edge)
+    let Some((sh, sx, sy)) = shadow_part(layer, sigma, col, opacity, 0, dy) else { return };
+    let cut = tiny_skia::IntRect::from_xywh(0, 0, sh.width(), (layer.height() as i32 - sy).clamp(1, sh.height() as i32) as u32).and_then(|r| sh.clone_rect(r)).unwrap_or(sh);
+    c.pm.draw_pixmap(x + sx, y + sy, cut.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    put(&mut c.pm, layer, x, y);
 }
 
 // ------------------------------------------------------------------ hits
@@ -320,11 +355,20 @@ pub fn groups(card: &str) -> Vec<Group> {
         "desk" => vec![
             g("Liczba kart", "cards", false, 0, 0, &[(json!(3), "Trzy"), (json!(2), "Dwie"), (json!(1), "Jedna"), (json!(0), "Bez kart")]),
             g("Zegar", "clock", false, 0, 0, &[(s("big"), "Duży"), (s("small"), "Mały"), (s("hide"), "Ukryty")]),
-            g("Data", "date", false, 0, 0, &[(s("show"), "Pełna"), (s("short"), "Krótka"), (s("hide"), "Ukryta")]),
+            g("Data", "date", false, 0, 0, &[(s("show"), "Pełna"), (s("year"), "Z rokiem"), (s("day"), "Sam dzień"), (s("short"), "Krótka"), (s("hide"), "Ukryta")]),
+            g("Położenie daty", "datep", false, 0, 0, &[(s("top"), "Nad zegarem"), (s("bottom"), "Pod zegarem")]),
+            g("Układ zegara", "clockl", false, 0, 0, &[(s("line"), "W jednej linii"), (s("stack"), "Piętrowy"), (s("analog"), "Wskazówki")]),
+            g("Wypełnienie", "clockg", false, 0, 0, &[(s("solid"), "Jednolite"), (s("fade"), "Zanikające")]),
+            g("Cień zegara", "clocksh", false, 0, 0, &[(s("off"), "Brak"), (s("normal"), "Standard"), (s("strong"), "Mocny")]),
+            g("W poziomie", "align", false, 0, 0, &[(s("left"), "Do lewej"), (s("center"), "Środek"), (s("right"), "Do prawej")]),
+            g("W pionie", "valign", false, 0, 0, &[(s("top"), "Góra"), (s("middle"), "Środek"), (s("bottom"), "Dół")]),
+            g("Karta", "body", false, 0, 0, &[(s("glass"), "Szkło"), (s("solid"), "Jednolita"), (s("outline"), "Kontur"), (s("bare"), "Bez tła")]),
+            g("Krawędź", "edge", false, 0, 0, &[(s("glass"), "Szklana"), (s("thin"), "Cienka"), (s("accent"), "Akcent"), (s("off"), "Brak")]),
+            g("Litery", "ink", false, 0, 0, &[(s("auto"), "Same"), (s("light"), "Jasne"), (s("dark"), "Ciemne")]),
             g("Wschód i zachód słońca", "sun", false, 0, 0, &[(s("show"), "Pokaż"), (s("hide"), "Ukryj")]),
             g("Tło kart", "glass", false, 0, 0, &[(s("clear"), "Przejrzyste"), (s("light"), "Jaśniejsze"), (s("normal"), "Standard"), (s("dark"), "Ciemniejsze")]),
             g("Grubość zegara", "clockw", false, 0, 0, &[(s("thin"), "Cienki"), (s("regular"), "Standard"), (s("bold"), "Gruby")]),
-            g("Kolor zegara", "clockc", false, 0, 0, &[(s("white"), "Biały"), (s("accent"), "Akcent"), (s("warm"), "Ciepły"), (s("blue"), "Niebieski"), (s("pink"), "Różowy")]),
+            g("Kolor zegara", "clockc", false, 0, 0, &crate::desklook::CLOCKS.iter().map(|c| (s(c.0), c.1)).collect::<Vec<_>>()),
             g("Format godziny", "h12", false, 0, 0, &[(s("24"), "24 h"), (s("12"), "12 h")]),
             g("Przezroczystość zegara", "clocka", false, 0, 0, &[(s("full"), "Pełny"), (s("soft"), "Lżejszy"), (s("ghost"), "Ledwo widoczny")]),
             g("Poświata kart", "glow", false, 0, 0, &[(s("off"), "Wyłączona"), (s("soft"), "Delikatna"), (s("normal"), "Standard"), (s("strong"), "Mocna")]),
@@ -334,6 +378,7 @@ pub fn groups(card: &str) -> Vec<Group> {
             g("Wykres", "metric", false, 0, 0, &[(s("temp"), "Temperatura"), (s("rain"), "Opady"), (s("wind"), "Wiatr")]),
             g("Krajobraz", "land", false, 0, 0, &[(s("fields"), "Pola"), (s("lake"), "Jezioro"), (s("mountains"), "Góry"), (s("city"), "Miasto"), (s("sea"), "Morze")]),
             g("Deszcz i śnieg", "fx", false, 0, 0, &[(s("off"), "Wyłączone"), (s("soft"), "Delikatne"), (s("full"), "Pełne")]),
+            g("Żywe niebo", "sky", false, 0, 0, &[(s("show"), "Pokaż"), (s("hide"), "Ukryj")]),
             g("Słońce i księżyc", "astro", false, 0, 0, &[(s("show"), "Pokaż"), (s("hide"), "Ukryj")]),
             g("Oś czasu", "hours", false, 0, 0, &[(json!(12), "12 h"), (json!(24), "24 h"), (json!(48), "48 h")]),
             g("Prognoza dni", "days", false, 0, 0, &[(s("show"), "Pokaż"), (s("hide"), "Ukryj")]),
@@ -372,18 +417,25 @@ pub fn groups(card: &str) -> Vec<Group> {
             g("Pokaż", "show", true, 4, 1, &[(s("day"), "Dzień"), (s("week"), "Tydzień"), (s("month"), "Miesiąc"), (s("year"), "Rok")]),
             g("Odliczanie", "count", false, 0, 0, &[(s("event"), "Wydarzenie"), (s("weekend"), "Weekend"), (s("newyear"), "Nowy Rok"), (s("hide"), "Ukryj")]),
         ],
-        // the lock screen's clock (mist-ui-bin lock reads it when it starts)
+        // the lock screen (mist-ui-bin lock reads it when it starts; locklook.rs)
         "lock" => vec![
             g("Zegar", "clock", false, 0, 0, &[(s("big"), "Duży"), (s("small"), "Mały"), (s("hide"), "Ukryty")]),
-            g("Grubość zegara", "clockw", false, 0, 0, &[(s("thin"), "Cienki"), (s("regular"), "Standard"), (s("bold"), "Gruby")]),
-            g("Kolor zegara", "clockc", false, 0, 0, &[(s("white"), "Biały"), (s("accent"), "Akcent"), (s("warm"), "Ciepły"), (s("blue"), "Niebieski"), (s("pink"), "Różowy")]),
-            g("Data", "date", false, 0, 0, &[(s("show"), "Pokaż"), (s("hide"), "Ukryj")]),
+            g("Układ zegara", "clockl", false, 0, 0, &[(s("line"), "W jednej linii"), (s("stack"), "Piętrowy"), (s("analog"), "Wskazówki")]),
+            g("Wypełnienie", "clockg", false, 0, 0, &[(s("glass"), "Szkło"), (s("solid"), "Jednolite"), (s("fade"), "Zanikające")]),
+            g("Cień zegara", "clocksh", false, 0, 0, &[(s("off"), "Brak"), (s("normal"), "Standard"), (s("strong"), "Mocny")]),
+            g("Kolor zegara", "clockc", false, 0, 0, &crate::desklook::CLOCKS.iter().map(|c| (s(c.0), c.1)).collect::<Vec<_>>()),
             g("Format godziny", "h12", false, 0, 0, &[(s("24"), "24 h"), (s("12"), "12 h")]),
-            g("Format daty", "datef", false, 0, 0, &[(s("full"), "Pełna"), (s("short"), "Krótka")]),
-            g("Położenie zegara", "pos", false, 0, 0, &[(s("top"), "Góra"), (s("middle"), "Środek")]),
+            g("Format daty", "datef", false, 0, 0, &[(s("full"), "Pełna"), (s("year"), "Z rokiem"), (s("day"), "Sam dzień"), (s("short"), "Krótka")]),
+            g("Położenie daty", "datep", false, 0, 0, &[(s("top"), "Nad zegarem"), (s("bottom"), "Pod zegarem")]),
+            g("W poziomie", "align", false, 0, 0, &[(s("left"), "Do lewej"), (s("center"), "Środek"), (s("right"), "Do prawej")]),
+            g("Pole hasła w poziomie", "walign", false, 0, 0, &[(s("left"), "Do lewej"), (s("center"), "Środek"), (s("right"), "Do prawej")]),
+            g("Pole hasła w pionie", "whop", false, 0, 0, &[(s("low"), "Dół"), (s("middle"), "Środek")]),
+            g("Pole hasła widać", "whow", false, 0, 0, &[(s("always"), "Zawsze"), (s("wake"), "Po wybudzeniu")]),
+            g("Styl pola", "field", false, 0, 0, &[(s("glass"), "Szkło"), (s("solid"), "Ciemne"), (s("light"), "Jasne"), (s("outline"), "Kontur"), (s("line"), "Linia")]),
+            g("Kształt zdjęcia", "avsh", false, 0, 0, &[(s("round"), "Koło"), (s("square"), "Kwadrat")]),
             g("Rozmycie tapety", "blur", false, 0, 0, &[(s("wake"), "Po wybudzeniu"), (s("always"), "Zawsze"), (s("never"), "Nigdy")]),
-            g("Przyciemnienie", "dim", false, 0, 0, &[(s("none"), "Brak"), (s("normal"), "Standard"), (s("strong"), "Mocne")]),
-            g("Zdjęcie użytkownika", "avatar", false, 0, 0, &[(s("show"), "Pokaż"), (s("hide"), "Ukryj")]),
+            g("Kolory tapety", "sat", false, 0, 0, &[(s("full"), "Żywe"), (s("muted"), "Stonowane"), (s("gray"), "Czarno-białe")]),
+            g("Tło", "bg", false, 0, 0, &[(s("wall"), "Jak pulpit"), (s("photo"), "Własne zdjęcie"), (s("color"), "Kolor")]),
         ],
         "photo" => vec![
             g("Zdjęcie", "pick", false, 0, 0, &[(s("daily"), "Codziennie inne"), (s("hourly"), "Co godzinę"), (s("file"), "Własny plik")]),
@@ -416,12 +468,20 @@ pub fn groups(card: &str) -> Vec<Group> {
         ],
     }
 }
-fn defaults() -> Value {
-    json!({
+// built once: every setting a file does not have is read from here, dozens of times a frame
+fn defaults() -> &'static Value {
+    static D: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    D.get_or_init(|| json!({
         // a new install shows only the weather: Garmin and running need their integrations (docs/guides)
         "order": ["weather", "garmin", "running"],
-        "desk": { "cards": 1, "clock": "big", "date": "show", "sun": "show", "glass": "normal", "clockw": "regular", "clockc": "white", "glow": "normal", "h12": "24", "clocka": "full" },
-        "lock": { "clock": "big", "clockw": "regular", "clockc": "white", "date": "show", "h12": "24", "datef": "full", "pos": "top", "blur": "wake", "dim": "normal", "avatar": "show" },
+        "desk": { "cards": 1, "clock": "big", "date": "show", "sun": "show", "glass": "normal", "clockw": "regular", "clockc": "white", "glow": "normal", "h12": "24", "clocka": "full",
+            "clockf": "sf", "clockl": "line", "clockg": "solid", "clocksh": "normal", "datep": "top", "datesz": 22,
+            "arrange": "auto", "align": "center", "valign": "top",
+            "body": "glass", "tone": "theme", "glowc": "auto", "accent": "mist", "radius": 26, "edge": "glass", "shadow": 34, "ink": "auto", "alpha": 100 },
+        "lock": { "clock": "big", "clockw": "regular", "clockc": "white", "date": "show", "h12": "24", "datef": "full", "pos": "top", "blur": "wake", "dim": "normal", "avatar": "show",
+            "clockf": "sf", "clockl": "line", "clockg": "glass", "clocksh": "normal", "clocka": 100, "datep": "top", "datesz": 24, "align": "center", "extra": [], "note": "",
+            "whop": "low", "walign": "center", "whow": "always", "avs": 72, "avsh": "round", "name": "show", "hint": "show", "power": "show",
+            "field": "glass", "fieldw": 244, "fieldr": 18, "blurs": 40, "vig": "show", "sat": "full", "bg": "wall", "bgi": "", "bgc": "#10141c" },
         "photo": { "pick": "daily", "fit": "fill", "caption": "hide" },
         "devices": { "show": ["laptop", "phone", "bt"] },
         "music": { "style": "cover", "show": ["progress", "controls", "source"] },
@@ -435,17 +495,33 @@ fn defaults() -> Value {
         "focus": { "work": 25, "rest": 5, "notify": "show" },
         "year": { "view": "months", "marks": ["events", "holidays", "weekends"] },
         "garmin": { "hero": "ready", "vitals": ["sleep", "hrv", "rhr", "stress"], "foot": "insight" },
-        "weather": { "hero": "temp", "metric": "temp", "land": "fields", "fx": "soft", "astro": "show", "hours": 24, "days": "show", "insights": ["rain", "run", "wear", "wind", "light", "tomorrow"] },
+        "weather": { "hero": "temp", "metric": "temp", "land": "fields", "fx": "soft", "sky": "show", "astro": "show", "hours": 24, "days": "show", "insights": ["rain", "run", "wear", "wind", "light", "tomorrow"] },
         "running": { "hero": "race", "show": ["strip", "workout", "p5"], "foot": "last" }
-    })
+    }))
 }
 
+pub fn default_of(card: &str, key: &str) -> Value {
+    defaults()[card][key].clone()
+}
+
+#[derive(Clone)]
 pub struct Cfg {
     pub v: Value,
 }
 impl Cfg {
-    fn path() -> String {
-        format!("{}/.config/mist/widgets.json", std::env::var("HOME").unwrap_or_default())
+    pub fn path() -> String {
+        format!("{}/widgets.json", Self::dir())
+    }
+    #[cfg(not(test))]
+    pub fn dir() -> String {
+        format!("{}/.config/mist", std::env::var("HOME").unwrap_or_default())
+    }
+    // a test never touches the desktop of whoever runs it
+    #[cfg(test)]
+    pub fn dir() -> String {
+        let d = format!("{}/mist-test-{}-{:?}", std::env::temp_dir().display(), std::process::id(), std::thread::current().id()).replace(['(', ')'], "");
+        let _ = std::fs::create_dir_all(&d);
+        d
     }
     pub fn load() -> Cfg {
         Cfg { v: std::fs::read_to_string(Self::path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})) }
@@ -453,6 +529,15 @@ impl Cfg {
     pub fn opt(&self, card: &str, key: &str) -> Value {
         let o = &self.v[card][key];
         if o.is_null() { defaults()[card][key].clone() } else { o.clone() }
+    }
+    // a look setting for a card: its own, else the one of all cards (desklook::look)
+    pub fn look_opt(&self, card: &str, key: &str) -> Value {
+        let o = &self.v[card]["skin"][key];
+        if o.is_null() { self.opt("desk", key) } else { o.clone() }
+    }
+    // the clock and the cards stand where they were put (else: by themselves)
+    pub fn free(&self) -> bool {
+        self.v["desk"]["arrange"] == "free"
     }
     pub fn s(&self, card: &str, key: &str) -> String {
         self.opt(card, key).as_str().unwrap_or("").to_string()
@@ -486,12 +571,24 @@ impl Cfg {
             }
             self.v[card][key] = v;
         }
-        let _ = std::fs::write(Self::path(), serde_json::to_string_pretty(&self.v).unwrap_or_default());
+        self.save();
+    }
+    // written aside, then renamed over: the shell never reads half a file (it would show the defaults for a moment)
+    pub fn save(&self) {
+        let p = Self::path();
+        // a widgets.json that is a link (a dotfiles repo) stays one
+        let p = std::fs::canonicalize(&p).map(|x| x.to_string_lossy().into_owned()).unwrap_or(p);
+        let tmp = format!("{p}.{}.tmp", std::process::id());
+        let s = serde_json::to_string_pretty(&self.v).unwrap_or_default();
+        if std::fs::write(&tmp, &s).is_err() || std::fs::rename(&tmp, &p).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            let _ = std::fs::write(&p, s);
+        }
     }
     // how many places the bento row shows (the first n of the order)
     // (only cards with a data source: Garmin and running are optional, crate::data::available)
     pub fn cards(&self) -> usize {
-        let have = WIDGETS.iter().filter(|k| crate::data::available(k.0)).count().min(3);
+        let have = WIDGETS.iter().filter(|k| crate::data::available(k.0)).count().min(crate::desklook::MAX_CARDS);
         (self.opt("desk", "cards").as_u64().unwrap_or(3) as usize).min(have)
     }
     pub fn shown(&self) -> Vec<String> {
@@ -535,16 +632,6 @@ impl Cfg {
         if !a.is_empty() || gr.min == 0 {
             self.set(card, gr.key, Value::Array(a));
         }
-    }
-}
-
-// the cards' glass tint (DeskSettings: Tło kart)
-pub fn glass_tint(cfg: &Cfg) -> f32 {
-    match cfg.s("desk", "glass").as_str() {
-        "light" => 0.2,
-        "dark" => 0.52,
-        "clear" => 0.08,
-        _ => 0.34,
     }
 }
 
@@ -640,8 +727,8 @@ pub fn chip(c: &mut Canvas, t: &mut Text, x: f32, y: f32, label: &str, on: bool,
     let sty = st(12.0, if on { 650.0 } else { 550.0 });
     let tw = width(t, label, &sty);
     let w = tw.round() + 20.0;
-    rect(c, x, y, w, 26.0, 13.0, if on { ACC.alpha(0.22 * o) } else { WHITE.alpha((if hovered { 0.1 } else { 0.05 }) * o) });
-    border(c, x, y, w, 26.0, 13.0, 1.0, if on { ACC.alpha(0.7 * o) } else { WHITE.alpha(0.08 * o) });
+    rect(c, x, y, w, 26.0, 13.0, if on { acc().alpha(0.22 * o) } else { WHITE.alpha((if hovered { 0.1 } else { 0.05 }) * o) });
+    border(c, x, y, w, 26.0, 13.0, 1.0, if on { acc().alpha(0.7 * o) } else { WHITE.alpha(0.08 * o) });
     let lh = line_h(t, &sty);
     let col = if on { FG } else { FG2 };
     text(c, t, x + (w - tw) / 2.0, y + (26.0 - lh) / 2.0, label, &sty, col.alpha(col.3 * o), true, None);
@@ -661,6 +748,11 @@ pub fn caps_style() -> Style {
 const SHEET_HEAD: f32 = 58.0;
 #[allow(clippy::too_many_arguments)]
 pub fn edit_sheet(c: &mut Canvas, t: &mut Text, fx: &mut Fx, hits: &mut Hits, cfg: &Cfg, card: &'static str, title: &str, x: f32, y: f32, w: f32, h: f32, open: bool, scroll: &mut (f32, f32), ptr: Option<(f32, f32)>) {
+    // its own body is dark whatever the card's look is: light letters
+    with(Look { dark: false, ..cur() }, || sheet(c, t, fx, hits, cfg, card, title, x, y, w, h, open, scroll, ptr));
+}
+#[allow(clippy::too_many_arguments)]
+fn sheet(c: &mut Canvas, t: &mut Text, fx: &mut Fx, hits: &mut Hits, cfg: &Cfg, card: &'static str, title: &str, x: f32, y: f32, w: f32, h: f32, open: bool, scroll: &mut (f32, f32), ptr: Option<(f32, f32)>) {
     let o = fx.v(&format!("{card}.sheet.o"), if open { 1.0 } else { 0.0 }, 180.0, Ease::Linear);
     let s = fx.v(&format!("{card}.sheet.s"), if open { 1.0 } else { 0.97 }, 220.0, Ease::OutCubic);
     if o <= 0.0 {
@@ -671,8 +763,9 @@ pub fn edit_sheet(c: &mut Canvas, t: &mut Text, fx: &mut Fx, hits: &mut Hits, cf
     let lp = ptr.map(|p| (p.0 - x, p.1 - y));
     let hov = |r: (f32, f32, f32, f32)| lp.map(|p| p.0 >= r.0 && p.0 < r.0 + r.2 && p.1 >= r.1 && p.1 < r.1 + r.3).unwrap_or(false);
     // opaque: the card's own content must not show through the options
-    rect(&mut l, 0.0, 0.0, w, h, 26.0, Rgba(13.0 / 255.0, 17.0 / 255.0, 27.0 / 255.0, 1.0));
-    border(&mut l, 0.0, 0.0, w, h, 26.0, 1.0, WHITE.alpha(0.1));
+    let r = cur().radius;
+    rect(&mut l, 0.0, 0.0, w, h, r, Rgba(13.0 / 255.0, 17.0 / 255.0, 27.0 / 255.0, 1.0));
+    border(&mut l, 0.0, 0.0, w, h, r, 1.0, WHITE.alpha(0.1));
     lh.push((0.0, 0.0, w, h, Hit::Sheet));
     // header: title · ‹ › · Gotowe (moves among the shown cards)
     let order = cfg.shown();
@@ -747,7 +840,7 @@ pub fn edit_sheet(c: &mut Canvas, t: &mut Text, fx: &mut Fx, hits: &mut Hits, cf
     scroll.1 = (content_h - view).max(0.0);
     scroll.0 = scroll.0.clamp(0.0, scroll.1);
     // the body under the header: clipped to the card's rounded shape, edges faded where more is hidden
-    if let (Some(p), Some(mut mask)) = (crate::gfx::rrect_path(0.0, 0.0, w, h, 26.0), tiny_skia::Mask::new(l.pm.width(), l.pm.height())) {
+    if let (Some(p), Some(mut mask)) = (crate::gfx::rrect_path(0.0, 0.0, w, h, r), tiny_skia::Mask::new(l.pm.width(), l.pm.height())) {
         mask.fill_path(&p, FillRule::Winding, true, Transform::identity());
         let mw = l.pm.width() as usize;
         let (top, fade) = (SHEET_HEAD as usize, 16.0);
@@ -826,19 +919,19 @@ pub fn clock_colour(k: &str) -> Rgba {
         "warm" => Rgba::rgb8(0xf6, 0xd9, 0xb0, 0.92),
         "blue" => Rgba::rgb8(0xb4, 0xd0, 0xff, 0.92),
         "pink" => Rgba::rgb8(0xff, 0xc2, 0xd6, 0.92),
-        _ => WHITE.alpha(0.86),
+        "white" => WHITE.alpha(0.86),
+        _ => crate::desklook::colour(k).map(|c| c.alpha(0.92)).unwrap_or(WHITE.alpha(0.86)),
     }
 }
-// the cards' glow, percent of the standard one (desk: Poświata kart)
-static GLOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
-
 // ------------------------------------------------------------------ the stage
 pub struct Desk {
     pub stage: Option<LayerSurface>,
     pub stage_cfg: bool,
     pub card: Option<LayerSurface>,
     pub card_cfg: bool,
-    pub out_w: i32,
+    pub out: (i32, i32),
+    // where everything stands (desklook::layout), worked out by `relayout`
+    pub lay: Layout,
     pub weather: Value,
     pub garmin: Value,
     pub running: Value,
@@ -849,13 +942,12 @@ pub struct Desk {
     pub editing: HashMap<&'static str, bool>,
     pub dirty: bool,
     pub card_dirty: bool,
-    top: Option<(String, Pixmap)>,
+    top: Option<(String, Pixmap, i32)>,
     pub wx: crate::wxcard::Wx,
     pub canvas: Canvas,
     pub card_canvas: Canvas,
     pub sky_written: String,
     pub cursor_hand: bool,
-    bento_y: f32,
     pub intent: Intent,
     pub sheet_scroll: HashMap<&'static str, (f32, f32)>,
     // the extra widgets' data (deskwidgets.rs), set by app.rs from what it already has
@@ -873,12 +965,45 @@ pub struct Desk {
     pub focus: crate::deskwidgets::Focus,
 }
 
-pub fn stage_h(t: &mut Text) -> f32 {
-    top_h(t) + 16.0 + 20.0 + 40.0 + BENTO_H
+// the accent of the desktop's look (the clock's hands)
+fn acc_of(cfg: &Cfg) -> Rgba {
+    look(cfg, "desk").accent
 }
-// date + clock (line boxes; the clock's padding -14 / -20)
-fn top_h(t: &mut Text) -> f32 {
-    line_h(t, &st(22.0, 600.0)) + line_h(t, &st(150.0, 620.0)) - 34.0
+// a rectangle of the picture at `k` of its opacity
+pub fn fade(pm: &mut Pixmap, x: i32, y: i32, w: i32, h: i32, k: f32) {
+    let (pw, ph) = (pm.width() as i32, pm.height() as i32);
+    let (x0, x1) = (x.clamp(0, pw) as usize * 4, (x + w).clamp(0, pw) as usize * 4);
+    let k = (k.clamp(0.0, 1.0) * 256.0) as u32;
+    for line in pm.data_mut().chunks_mut(pw as usize * 4).take((y + h).clamp(0, ph) as usize).skip(y.max(0) as usize) {
+        for v in &mut line[x0..x1] {
+            *v = (*v as u32 * k >> 8) as u8;
+        }
+    }
+}
+// the desktop clock with hands: the hours ticked, the hands as heavy as the digits would be
+#[allow(clippy::too_many_arguments)]
+pub fn dial(c: &mut Canvas, cx: f32, cy: f32, r: f32, h: i32, m: i32, col: Rgba, accent: Rgba, weight: f32) {
+    let k = r / 112.0;
+    let heavy = 0.55 + weight / 900.0;
+    circle(c, cx, cy, r, WHITE.alpha(0.07));
+    border(c, cx - r, cy - r, 2.0 * r, 2.0 * r, r, (1.4 * k).max(1.0), col.alpha(0.42));
+    let mut line = |a: f32, r0: f32, r1: f32, w: f32, col: Rgba| {
+        let a = a * std::f32::consts::TAU;
+        let mut pb = PathBuilder::new();
+        pb.move_to(cx + a.sin() * r0, cy - a.cos() * r0);
+        pb.line_to(cx + a.sin() * r1, cy - a.cos() * r1);
+        if let Some(p) = pb.finish() {
+            stroke(c, &p, w, col, true);
+        }
+    };
+    for i in 0..12 {
+        let q = i % 3 == 0;
+        line(i as f32 / 12.0, r * if q { 0.80 } else { 0.86 }, r * 0.92, k * heavy * if q { 4.0 } else { 2.2 }, col.alpha(if q { 0.95 } else { 0.55 }));
+    }
+    let mins = m as f32;
+    line(((h % 12) as f32 + mins / 60.0) / 12.0, -r * 0.08, r * 0.50, 8.0 * k * heavy, col);
+    line(mins / 60.0, -r * 0.08, r * 0.76, 5.0 * k * heavy, col);
+    circle(c, cx, cy, 7.0 * k, accent);
 }
 
 impl Desk {
@@ -888,7 +1013,8 @@ impl Desk {
             stage_cfg: false,
             card: None,
             card_cfg: false,
-            out_w: 1920,
+            out: (1920, 1080),
+            lay: Layout::default(),
             weather: Value::Null,
             garmin: Value::Null,
             running: Value::Null,
@@ -905,7 +1031,6 @@ impl Desk {
             card_canvas: Canvas::new(1, 1),
             sky_written: String::new(),
             cursor_hand: false,
-            bento_y: 0.0,
             intent: Intent::new(),
             sheet_scroll: HashMap::new(),
             player: None,
@@ -918,6 +1043,30 @@ impl Desk {
             net: Default::default(),
             focus: crate::deskwidgets::Focus::load(),
         }
+    }
+    // the desktop as the settings' preview and the render hooks show it: the cached data, and a stand-in where
+    // there is none on disk (the player, the network, the timer)
+    pub fn sample(cfg: Cfg) -> Desk {
+        let mut d = Desk::new();
+        d.cfg = cfg;
+        let rd = |n: &str| -> Value { std::fs::read_to_string(format!("{}/.cache/mist/{n}.json", std::env::var("HOME").unwrap_or_default())).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default() };
+        d.weather = rd("weather");
+        d.garmin = rd("garmin");
+        d.running = rd("running");
+        d.cal = rd("calendar");
+        // the extra widgets: fixed stats and a demo player (cover = the first cached art), so checks are stable
+        d.stats = (23, 9.4, 31.2, 2.4 * 1048576.0);
+        // Sieć: a fixed two minutes; Skupienie: a session with 18 minutes to go, two done
+        for i in 0..crate::deskwidgets::NET_CAP {
+            let k = i as f64;
+            d.net.push((1.6 + 1.2 * (k * 0.21).sin() + 0.9 * (k * 0.057 + 1.0).sin().max(0.0) * (k * 0.9).cos().abs()) * 1048576.0, 2.0);
+        }
+        // Urządzenia: a desktop (no battery), the phone charging, headphones on Bluetooth
+        d.devs = (None, Some(crate::bar::Phone { pair: false, charging: true, battery: 64 }), true, Some(Some(0.82)));
+        d.focus = crate::deskwidgets::Focus { phase: 1, end: crate::data::now() + 18 * 60, left: 0, done: 2, day: 0 };
+        let art = std::fs::read_dir(format!("{}/.cache/mist", std::env::var("HOME").unwrap_or_default())).ok().and_then(|mut r| r.find_map(|e| e.ok().map(|e| e.path()).filter(|p| p.file_name().map(|n| n.to_string_lossy().starts_with("art-")).unwrap_or(false)).map(|p| p.to_string_lossy().to_string()))).unwrap_or_default();
+        d.player = Some(crate::media::Player { identity: "Spotify".into(), playing: true, title: "Midnight City".into(), artist: "M83".into(), album: "Hurry Up, We're Dreaming".into(), art, length: 243.0, position: 97.0, can_next: true, can_prev: true, can_toggle: true, ..Default::default() });
+        d
     }
     pub fn editing(&self, card: &str) -> bool {
         *self.editing.get(card).unwrap_or(&false)
@@ -936,42 +1085,42 @@ impl Desk {
         self.fx.running() || self.wx.fx.running()
     }
 
-    // x of each shown card in the bento row (fewer cards: the row stays centred)
-    pub fn slots(&self) -> Vec<(String, f32, f32)> {
-        let shown = self.cfg.shown();
-        let row: f32 = shown.iter().map(|k| if k == "weather" { WX_W } else { COL_W }).sum::<f32>() + BENTO_GAP * (shown.len() as f32 - 1.0).max(0.0);
-        let mut x = ((BENTO_W - row) / 2.0).round();
-        shown.into_iter().map(|k| {
-            let w = if k == "weather" { WX_W } else { COL_W };
-            let r = (k, x, w);
-            x += w + BENTO_GAP;
-            r
-        }).collect()
+    // the places again (the settings, the monitor or the clock's typeface changed): true when the stage window moved
+    pub fn relayout(&mut self, t: &mut Text) -> bool {
+        let l = crate::desklook::layout(&self.cfg, t, self.out.0, self.out.1);
+        let moved = l.stage != self.lay.stage;
+        self.lay = l;
+        moved
+    }
+    // the shown cards in the stage window's coordinates: key, x, y, width
+    pub fn slots(&self) -> Vec<(String, f32, f32, f32)> {
+        let (sx, sy) = (self.lay.stage.0 as f32, self.lay.stage.1 as f32);
+        self.lay.cards.iter().map(|s| (s.k.clone(), s.x - sx, s.y - sy, s.w)).collect()
+    }
+    // the date, clock and sun line in the stage window
+    pub fn clock_box(&self) -> (f32, f32, f32, f32) {
+        let c = self.lay.clock;
+        (c.0 - self.lay.stage.0 as f32, c.1 - self.lay.stage.1 as f32, c.2, c.3)
     }
     pub fn weather_on(&self) -> bool {
-        self.slots().iter().any(|s| s.0 == "weather")
+        self.lay.slot("weather").is_some()
     }
-    // the bento row's extent in the stage (x, w), for its input region
-    pub fn row(&self) -> (f32, f32) {
-        let s = self.slots();
-        match (s.first(), s.last()) {
-            (Some(a), Some(b)) => (40.0 + a.1, b.1 + b.2 - a.1),
-            _ => (0.0, 0.0),
-        }
+    // the weather card stands on mist-wall's live sky (else on glass of its own, in the stage window: that one is
+    // blurred behind)
+    pub fn sky_on(&self) -> bool {
+        self.weather_on() && self.cfg.s("weather", "sky") != "hide"
     }
-    // the weather card on the monitor (top-left), from the stage layout
-    pub fn card_at(&self, t: &mut Text) -> (i32, i32) {
-        let sx = self.slots().into_iter().find(|s| s.0 == "weather").map(|s| s.1).unwrap_or(COL_W + BENTO_GAP);
-        let wx = (self.out_w - STAGE_W as i32) / 2 + 40 + sx as i32;
-        let wy = STAGE_TOP + (stage_h(t) - BENTO_H) as i32;
-        (wx, wy)
+    // the weather card on the monitor (top-left)
+    pub fn card_at(&self) -> (i32, i32) {
+        self.lay.slot("weather").map(|s| (s.x as i32, s.y as i32)).unwrap_or((CARD_PAD as i32, CARD_PAD as i32))
     }
     // tell mist-wall where the sky goes (only when it changed)
-    pub fn write_sky(&mut self, t: &mut Text) {
-        let (x, y) = self.card_at(t);
+    pub fn write_sky(&mut self) {
+        let (x, y) = self.card_at();
         // + the moment the card previews (an hour of the timeline, a day; 0 = now) and the landscape picked
         let land = LANDS.iter().position(|l| *l == self.cfg.s("weather", "land")).unwrap_or(0);
-        let s = json!({ "show": self.weather_on(), "x": x + 1, "y": y + 1, "w": WX_W as i32 - 2, "h": BENTO_H as i32 - 2, "t": self.wx.sky_t, "land": land, "fx": match self.cfg.s("weather", "fx").as_str() { "off" => 0.0, "full" => 1.0, _ => 0.55 } }).to_string();
+        let l = look(&self.cfg, "weather");
+        let s = json!({ "show": self.sky_on(), "r": (l.radius - 1.0).max(0.0), "x": x + 1, "y": y + 1, "w": WX_W as i32 - 2, "h": BENTO_H as i32 - 2, "t": self.wx.sky_t, "land": land, "fx": match self.cfg.s("weather", "fx").as_str() { "off" => 0.0, "full" => 1.0, _ => 0.55 } }).to_string();
         if s != self.sky_written {
             let dir = format!("{}/mist", std::env::var("XDG_RUNTIME_DIR").unwrap_or("/tmp".into()));
             let tmp = format!("{dir}/.sky.json");
@@ -984,94 +1133,155 @@ impl Desk {
     // ---------------------------------------------------------------- paint: the stage window
     // is this card one of the places on the desktop now (Urządzenia repaints on a battery, phone or Bluetooth change)
     pub fn shows(&self, card: &str) -> bool {
-        self.stage_cfg && self.cfg.shown().iter().any(|k| k == card)
+        self.stage_cfg && self.lay.slot(card).is_some()
     }
     pub fn paint_stage(&mut self, t: &mut Text) {
-        let h = stage_h(t) + 60.0;
-        if self.canvas.pm.width() != STAGE_W || self.canvas.pm.height() != h as u32 {
-            self.canvas = Canvas::new(STAGE_W, h as u32);
+        let (w, h) = (self.lay.stage.2.max(1) as u32, self.lay.stage.3.max(1) as u32);
+        if self.canvas.pm.width() != w || self.canvas.pm.height() != h {
+            self.canvas = Canvas::new(w, h);
         }
         let mut c = std::mem::replace(&mut self.canvas, Canvas::new(1, 1));
         c.clear();
         self.hits.clear();
-        let col_x = 40.0;
-        // DeskSettings: how strongly the cards glow in their colour
-        GLOW.store(match self.cfg.s("desk", "glow").as_str() { "off" => 0, "soft" => 50, "strong" => 180, _ => 100 }, std::sync::atomic::Ordering::Relaxed);
         // date, clock, sun path (cached per minute: their shadows are blurred)
-        let minute = crate::data::now() / 60;
-        let key = format!("{minute}|{}|{}|{}|{}|{}|{}", self.weather["sunrise"].as_str().unwrap_or(""), self.cfg.s("desk", "clock"), self.cfg.s("desk", "date"), self.cfg.s("desk", "sun"), self.cfg.s("desk", "clockw"), self.cfg.s("desk", "clockc"));
-        let key = format!("{key}|{}", self.cfg.v["desk"]);
-        if self.top.as_ref().map(|t| t.0 != key).unwrap_or(true) {
-            self.top = Some((key, self.paint_top(t)));
+        if self.lay.clock.2 > 0.0 {
+            let (bx, by, _, _) = self.clock_box();
+            let (pm, pad) = self.top_pm(t);
+            c.pm.draw_pixmap(bx as i32 - pad, by as i32, pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
-        if let Some((_, pm)) = &self.top {
-            c.pm.draw_pixmap(0, 0, pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-        }
-        let by = stage_h(t) - BENTO_H;
-        self.bento_y = by;
-        for (k, x, w) in self.slots() {
-            let (x, y) = (col_x + x, by);
-            match k.as_str() {
-                "garmin" => self.garmin_card(&mut c, t, x, y, w),
-                "running" => self.running_card(&mut c, t, x, y, w),
-                "music" => self.music_card(&mut c, t, x, y, w),
-                "calendar" => self.calendar_card(&mut c, t, x, y, w),
-                "system" => self.system_card(&mut c, t, x, y, w),
-                "clocks" => self.clocks_card(&mut c, t, x, y, w),
-                "note" => self.note_card(&mut c, t, x, y, w),
-                "time" => self.time_card(&mut c, t, x, y, w),
-                "astro" => self.astro_card(&mut c, t, x, y, w),
-                "photo" => self.photo_card(&mut c, t, x, y, w),
-                "devices" => self.devices_card(&mut c, t, x, y, w),
-                "net" => self.net_card(&mut c, t, x, y, w),
-                "focus" => self.focus_card(&mut c, t, x, y, w),
-                "year" => self.year_card(&mut c, t, x, y, w),
-                _ => {}
+        for (k, x, y, w) in self.slots() {
+            if k == "weather" && self.sky_on() {
+                continue;
             }
+            self.paint_card(&mut c, t, &k, x, y, w);
         }
         self.canvas = c;
     }
+    // one card in its look (the weather card: only its glass; what it says is wxcard's window)
+    pub fn paint_card(&mut self, c: &mut Canvas, t: &mut Text, k: &str, x: f32, y: f32, w: f32) {
+        let l = look(&self.cfg, k);
+        with(l, || {
+            match k {
+                "garmin" => self.garmin_card(c, t, x, y, w),
+                "running" => self.running_card(c, t, x, y, w),
+                "music" => self.music_card(c, t, x, y, w),
+                "calendar" => self.calendar_card(c, t, x, y, w),
+                "system" => self.system_card(c, t, x, y, w),
+                "clocks" => self.clocks_card(c, t, x, y, w),
+                "note" => self.note_card(c, t, x, y, w),
+                "time" => self.time_card(c, t, x, y, w),
+                "astro" => self.astro_card(c, t, x, y, w),
+                "photo" => self.photo_card(c, t, x, y, w),
+                "devices" => self.devices_card(c, t, x, y, w),
+                "net" => self.net_card(c, t, x, y, w),
+                "focus" => self.focus_card(c, t, x, y, w),
+                "year" => self.year_card(c, t, x, y, w),
+                "weather" => {
+                    Self::card_glass(c, x, y, w, BENTO_H, Some((widget_color("weather").alpha(0.18), 0.2, 0.15, 0.7)));
+                    Self::card_rim(c, x, y, w, BENTO_H);
+                }
+                _ => {}
+            }
+        });
+        // see-through as a whole (its shadow stays: it is under the card)
+        if l.alpha < 1.0 {
+            fade(&mut c.pm, x as i32, y as i32, w as i32, BENTO_H as i32, l.alpha);
+        }
+    }
+    // the date, clock and sun line as painted, and how far left of their box the picture starts
+    pub fn top_pm(&mut self, t: &mut Text) -> (&Pixmap, i32) {
+        let key = format!("{}|{}|{}|{}|{:?}", crate::data::now() / 60, self.weather["sunrise"].as_str().unwrap_or(""), self.weather["sunset"].as_str().unwrap_or(""), self.cfg.v["desk"], crate::theme::accent());
+        if self.top.as_ref().map(|t| t.0 != key).unwrap_or(true) {
+            let (pm, pad) = self.paint_top(t);
+            self.top = Some((key, pm, pad));
+        }
+        let top = self.top.as_ref().unwrap();
+        (&top.1, top.2)
+    }
 
     // the top of the stage: date, clock (MultiEffect shadows) and the sun's path
-    fn paint_top(&mut self, t: &mut Text) -> Pixmap {
-        let w = STAGE_W as f32;
-        let hh = top_h(t) + 16.0 + 20.0 + 60.0;
-        let mut out = Canvas::new(STAGE_W, hh as u32);
+    fn paint_top(&mut self, t: &mut Text) -> (Pixmap, i32) {
+        let m = crate::desklook::clock_m(&self.cfg, t);
+        let half = (m.w / 2.0).ceil();
+        let pad = crate::desklook::CLOCK_PAD;
+        let w = 2.0 * (half + pad);
+        let hh = m.block_h + 16.0 + 20.0 + 60.0;
+        let mut out = Canvas::new(w as u32, hh as u32);
+        // where a line of this width starts (the block follows the composition: left, middle, right)
+        let align = crate::desklook::clock_align(&self.cfg);
+        let at = |lw: f32| if align == 0.0 { pad } else if align == 1.0 { (w - pad - lw).round() } else { ((w - lw) / 2.0).round() };
         let now = crate::data::now();
         let tm = crate::data::local(now);
         const DAYS: [&str; 7] = ["Niedziela", "Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota"];
-        let date = if self.cfg.s("desk", "date") == "short" { format!("{}, {}.{:02}", crate::data::DAYS_SHORT[tm.tm_wday as usize], tm.tm_mday, tm.tm_mon + 1) } else { format!("{}, {} {}", DAYS[tm.tm_wday as usize], tm.tm_mday, crate::data::MONTHS_GEN[tm.tm_mon as usize]) };
-        let ds = st(22.0, 600.0);
-        let dh = line_h(t, &ds);
+        let day = DAYS[tm.tm_wday as usize];
+        let date = match self.cfg.s("desk", "date").as_str() {
+            "short" => format!("{}, {}.{:02}", crate::data::DAYS_SHORT[tm.tm_wday as usize], tm.tm_mday, tm.tm_mon + 1),
+            "day" => day.to_string(),
+            // put together in the UI language: the catalogue has the parts
+            "year" => format!("{}, {} {} {}", crate::i18n::tr(day), tm.tm_mday, crate::i18n::tr(crate::data::MONTHS_GEN[tm.tm_mon as usize]), tm.tm_year + 1900),
+            _ => format!("{}, {} {}", day, tm.tm_mday, crate::data::MONTHS_GEN[tm.tm_mon as usize]),
+        };
         // DeskSettings: the clock big / small / hidden, the date and the sun path shown or not. What is hidden
         // leaves its room at the top (the cards stay where they are): the rest moves down by `dy`
-        let clock = self.cfg.s("desk", "clock");
-        let (csz, pad_t, pad_b, sp) = match clock.as_str() { "small" => (96.0, 9.0, 13.0, -2.6), "hide" => (0.0, 0.0, 0.0, 0.0), _ => (150.0, 14.0, 20.0, -4.0) };
-        let clock_h = if csz > 0.0 { line_h(t, &st(csz, 620.0)) - pad_t - pad_b } else { 0.0 };
-        let date_h = if self.cfg.s("desk", "date") != "hide" { dh } else { 0.0 };
-        let dy = top_h(t) - date_h - clock_h;
+        let below = self.cfg.s("desk", "datep") == "bottom";
+        let (date_y, clock_y) = if below { (m.dy + m.clock_h + if m.analog { 14.0 } else { 0.0 }, m.dy) } else { (m.dy, m.dy + m.date_h) };
+        let ccol = clock_colour(&self.cfg.s("desk", "clockc"));
+        let ccol = ccol.alpha((crate::desklook::level_of("clocka", &self.cfg.opt("desk", "clocka")) / 100.0).clamp(0.05, 1.0));
+        // the shadow under both: none, as designed, or much deeper (a bright photo)
+        let depth = match self.cfg.s("desk", "clocksh").as_str() { "off" => 0.0, "strong" => 2.6, _ => 1.0 };
+        let mut lay = |l: &Canvas, y: i32, sigma: f32, col: Rgba, opacity: f32, dy: i32| {
+            if depth > 0.0 {
+                put_with_shadow(&mut out, &l.pm, 0, y, sigma, col, (opacity * depth).min(0.9), dy);
+            } else {
+                out.pm.draw_pixmap(0, y, l.pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            }
+        };
         // date: shadow black .25, blur .5 (of 32), 1 px down
-        if date_h > 0.0 {
-            let mut l = Canvas::new(STAGE_W, (dh + 40.0) as u32);
+        if m.date_h > 0.0 {
+            let ds = m.date_style;
+            let dh = line_h(t, &ds);
+            let mut l = Canvas::new(w as u32, (dh + 40.0) as u32);
             let dw = width(t, &date, &ds);
-            text(&mut l, t, ((w - dw) / 2.0).round(), 20.0, &date, &ds, WHITE.alpha(0.82), false, None);
-            put_with_shadow(&mut out, &l.pm, 0, (dy - 20.0) as i32, 6.4, Rgba(0.0, 0.0, 0.0, 1.0), 0.25, 1);
+            // the clock's black is for bright photos: the date goes with it
+            let dcol = if self.cfg.s("desk", "clockc") == "#10141c" { ccol } else { WHITE };
+            text(&mut l, t, at(dw), 20.0, &date, &ds, dcol.alpha(0.82), false, None);
+            lay(&l, (date_y - 20.0) as i32, 6.4, Rgba(0.0, 0.0, 0.0, 1.0), 0.25, 1);
         }
         // clock: shadow rgb(2, 6, 16) .22, blur 1 (of 48), 6 px down
-        if csz > 0.0 {
-            let wght = match self.cfg.s("desk", "clockw").as_str() { "thin" => 250.0, "bold" => 800.0, _ => 620.0 };
-            let ccol = clock_colour(&self.cfg.s("desk", "clockc"));
-            let ccol = ccol.alpha(ccol.3 * match self.cfg.s("desk", "clocka").as_str() { "soft" => 0.62, "ghost" => 0.34, _ => 1.0 });
-            let cs = st(csz, wght).spaced(sp).tnum();
+        let shade = Rgba(2.0 / 255.0, 6.0 / 255.0, 16.0 / 255.0, 1.0);
+        if m.size > 0.0 && m.analog {
+            let d = m.clock_h;
+            let mut l = Canvas::new(w as u32, (d + 120.0) as u32);
+            dial(&mut l, at(d) + d / 2.0, 60.0 + d / 2.0, d / 2.0, tm.tm_hour, tm.tm_min, ccol, acc_of(&self.cfg), m.style.weight);
+            lay(&l, (clock_y - 60.0) as i32, 19.2 * m.size / 150.0, shade, 0.22, 6);
+        } else if m.size > 0.0 {
+            let cs = m.style;
             let s = clock_str(now, self.cfg.s("desk", "h12") == "12");
-            let cw = width(t, &s, &cs);
-            let mut l = Canvas::new(STAGE_W, (line_h(t, &cs) + 120.0) as u32);
-            text(&mut l, t, ((w - cw) / 2.0).round(), 60.0, &s, &cs, ccol, false, None);
-            put_with_shadow(&mut out, &l.pm, 0, (dy + date_h - pad_t - 60.0) as i32, 19.2 * csz / 150.0, Rgba(2.0 / 255.0, 6.0 / 255.0, 16.0 / 255.0, 1.0), 0.22, 6);
+            // one over the other: 9:05 is 09 over 05
+            let lines: Vec<String> = if m.stack { s.split(':').map(|p| format!("{p:0>2}")).collect() } else { vec![s] };
+            let step = (m.size * 0.86).round();
+            let lh = line_h(t, &cs);
+            let mut l = Canvas::new(w as u32, (lh + step * (lines.len() as f32 - 1.0) + 120.0) as u32);
+            for (i, s) in lines.iter().enumerate() {
+                let cw = width(t, s, &cs);
+                text(&mut l, t, at(cw), 60.0 + step * i as f32, s, &cs, ccol, false, None);
+            }
+            if self.cfg.s("desk", "clockg") == "fade" {
+                // from full at the top of the digits to a third at their foot
+                let (a, b) = (60.0 + m.pads.0, 60.0 + m.pads.0 + m.clock_h);
+                let row = l.pm.width() as usize * 4;
+                for (y, line) in l.pm.data_mut().chunks_mut(row).enumerate() {
+                    let k = 1.0 - 0.72 * ((y as f32 - a) / (b - a)).clamp(0.0, 1.0);
+                    if k < 1.0 {
+                        line.iter_mut().for_each(|v| *v = (*v as f32 * k) as u8);
+                    }
+                }
+            }
+            lay(&l, (clock_y - m.pads.0 - 60.0) as i32, 19.2 * m.size / 150.0, shade, 0.22, 6);
         }
         // the sun's path: rise · line with a dot for now · set (at night: set -> next rise)
         let (rise, set) = (self.weather["sunrise"].as_str().unwrap_or(""), self.weather["sunset"].as_str().unwrap_or(""));
-        if !rise.is_empty() && self.cfg.s("desk", "sun") != "hide" {
+        if !rise.is_empty() && m.sun {
             let mins = |s: &str| -> i32 {
                 let mut p = s.split(':');
                 p.next().and_then(|x| x.parse::<i32>().ok()).unwrap_or(0) * 60 + p.next().and_then(|x| x.parse::<i32>().ok()).unwrap_or(0)
@@ -1086,8 +1296,8 @@ impl Desk {
             let b = (if day { set } else { rise }).trim_start_matches('0').to_string();
             let (aw, bw) = (width(t, &a, &ts), width(t, &b, &ts));
             let rw = aw + 12.0 + 120.0 + 12.0 + bw;
-            let ay = top_h(t) + 16.0;
-            let x0 = ((w - rw) / 2.0).round();
+            let ay = m.block_h + 16.0;
+            let x0 = at(rw);
             let lh = line_h(t, &ts);
             text(&mut out, t, x0, ay + (20.0 - lh) / 2.0, &a, &ts, t2, true, None);
             let lx = x0 + aw + 12.0;
@@ -1097,23 +1307,52 @@ impl Desk {
             circle(&mut out, lx + 120.0 * p, ly, 3.0, WHITE);
             text(&mut out, t, lx + 132.0, ay + (20.0 - lh) / 2.0, &b, &ts, t2, true, None);
         }
-        out.pm
+        (out.pm, pad as i32)
     }
 
     // CardGlass: glass, inner glow, (content), rim
-    pub fn card_glass(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, tint: f32, glow: Option<(Rgba, f32, f32, f32)>) {
-        Glass { radius: 26.0, tint, rims: false, shadow_opacity: 0.34, ..Default::default() }.paint(c, x, y, w, h);
-        let k = GLOW.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0;
+    pub fn card_glass(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, glow: Option<(Rgba, f32, f32, f32)>) {
+        let l = cur();
+        let tint = match l.body {
+            Body::Glass => l.bg,
+            Body::Solid => 0.97,
+            Body::Outline | Body::Bare => return,
+        };
+        Glass { radius: l.radius, tint, tone: l.tone.unwrap_or(crate::theme::tone()), rims: false, shadow: l.shadow > 0.0, shadow_opacity: l.shadow, ..Default::default() }.paint(c, x, y, w, h);
+        let k = l.glow;
         if let Some((gc, gx, gy, gs)) = glow.filter(|_| k > 0.0) {
+            let gc = l.glowc.map(|g| g.alpha(gc.3)).unwrap_or(gc);
             let gc = gc.alpha((gc.3 * k).min(0.6));
-            if let Some(p) = crate::gfx::rrect_path(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 25.0) {
+            if let Some(p) = crate::gfx::rrect_path(x + 1.0, y + 1.0, w - 2.0, h - 2.0, (l.radius - 1.0).max(0.0)) {
                 let (cx, cy, r) = (x + w * gx, y + h * gy, w.max(h) * gs);
                 fill_rad(c, &p, cx, cy, r, &[(0.0, gc), (0.45, gc.alpha(gc.3 * 0.35)), (1.0, gc.alpha(0.0))]);
             }
         }
     }
     pub fn card_rim(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32) {
-        Glass { radius: 26.0, rim_only: true, corners: true, ..Default::default() }.paint(c, x, y, w, h);
+        let l = cur();
+        let path = |i: f32| crate::glass::sq_path(x + i, y + i, w - 2.0 * i, h - 2.0 * i, (l.radius - i).max(0.0));
+        match l.edge {
+            // an outlined card needs its line to be seen all around
+            Edge::Glass if l.body == Body::Outline => {
+                if let Some(p) = path(0.75) {
+                    stroke(c, &p, 1.5, WHITE.alpha(0.42), false);
+                }
+            }
+            Edge::Glass if l.body == Body::Bare => {}
+            Edge::Glass => Glass { radius: l.radius, rim_only: true, corners: true, ..Default::default() }.paint(c, x, y, w, h),
+            Edge::Thin => {
+                if let Some(p) = path(0.5) {
+                    stroke(c, &p, 1.0, WHITE.alpha(0.22), false);
+                }
+            }
+            Edge::Accent => {
+                if let Some(p) = path(0.75) {
+                    stroke(c, &p, 1.5, acc().alpha(0.85), false);
+                }
+            }
+            Edge::Off => {}
+        }
     }
 
     // the pointer once it rested on a card (hover intent): what changes the content follows this one
@@ -1142,7 +1381,7 @@ impl Desk {
         let hero: (String, String, String, String, Rgba) = match hero_key.as_str() {
             "bb" => ("Body Battery".into(), ns(&g["bb"]), (if bb.unwrap_or(0.0) >= 50.0 { "naładowana" } else if bb.unwrap_or(0.0) >= 25.0 { "średnio" } else { "nisko" }).into(), "na 100".into(), bb_col),
             "sleep" => ("Sen".into(), sleep_txt.clone(), (if sleep_score.unwrap_or(0.0) >= 80.0 { "dobry" } else if sleep_score.unwrap_or(0.0) >= 60.0 { "przeciętny" } else { "słaby" }).into(), sleep_score.map(|s| format!("ocena {s}")).unwrap_or_default(), level(sleep_score)),
-            "hrv" => ("HRV".into(), ns(&g["hrv"]), "ms".into(), format!("średnia 7 dni {}", ns(&g["hrv7"])), if hrv_delta >= -4.0 { ACC } else { WARN }),
+            "hrv" => ("HRV".into(), ns(&g["hrv"]), "ms".into(), format!("średnia 7 dni {}", ns(&g["hrv7"])), if hrv_delta >= -4.0 { acc() } else { WARN }),
             _ => ("Gotowość".into(), ns(&g["ready"]), g["level"].as_str().unwrap_or("").into(), "na 100".into(), level(ready)),
         };
         let steps = num(&g["steps"]);
@@ -1177,20 +1416,20 @@ impl Desk {
         let insight: (&str, Rgba, String) = match hot.as_str() {
             "bb" => ("bolt", bb_col, if series.len() > 1 { format!("Body Battery {} · 24 h: maks {}, min {}", ns(&g["bb"]), series.iter().cloned().fold(f64::MIN, f64::max), series.iter().cloned().fold(f64::MAX, f64::min)) } else { format!("Body Battery {}", ns(&g["bb"])) }),
             "sen" => ("zzz", level(sleep_score), format!("Sen {}{}", sleep_txt.replace(':', " h "), sleep_score.map(|s| format!(" · ocena {s}")).unwrap_or_default())),
-            "hrv" => ("activity", if hrv_delta >= 0.0 { ACC } else { WARN }, format!("HRV {} ms · średnia 7 dni {}", ns(&g["hrv"]), ns(&g["hrv7"]))),
-            "hr" => ("heart", ACC, format!("Tętno spoczynkowe {} bpm", ns(&g["rhr"]))),
-            "steps" => ("walk", ACC, format!("Kroki dziś: {}", thousands(steps.unwrap_or(0.0)))),
+            "hrv" => ("activity", if hrv_delta >= 0.0 { acc() } else { WARN }, format!("HRV {} ms · średnia 7 dni {}", ns(&g["hrv"]), ns(&g["hrv7"]))),
+            "hr" => ("heart", acc(), format!("Tętno spoczynkowe {} bpm", ns(&g["rhr"]))),
+            "steps" => ("walk", acc(), format!("Kroki dziś: {}", thousands(steps.unwrap_or(0.0)))),
             "ready" => ("gauge", hero.4, format!("Gotowość {} · {}", ns(&g["ready"]), g["level"].as_str().unwrap_or(""))),
-            "st" => ("leaf", if stress.unwrap_or(0.0) > 50.0 { WARN } else { ACC }, format!("Stres {} · {}", ns(&g["stress"]), stress_word)),
+            "st" => ("leaf", if stress.unwrap_or(0.0) > 50.0 { WARN } else { acc() }, format!("Stres {} · {}", ns(&g["stress"]), stress_word)),
             _ if !g["error"].is_null() => ("alert", WARN, "Brak połączenia z Garmin".into()),
             _ if bb.map(|b| b < 25.0).unwrap_or(false) => ("bolt", BAD, "Mało energii — odpuść intensywność".into()),
             _ if hrv_delta <= -5.0 => ("activity", WARN, format!("HRV {} ms poniżej średniej 7 dni", hrv_delta.abs())),
             _ if sleep_sec > 0.0 && sleep_h < 6.5 => ("zzz", WARN, format!("Krótka noc: {}", sleep_txt.replace(':', " h "))),
             _ if stress.unwrap_or(0.0) > 50.0 && hard != Some(true) => ("leaf", WARN, "Podwyższony stres — zwolnij".into()),
-            _ if ready.unwrap_or(0.0) >= 70.0 && hard != Some(false) => ("check", ACC, "Gotowy na mocny trening".into()),
-            _ => ("leaf", ACC, "Dzień na spokojne tempo".into()),
+            _ if ready.unwrap_or(0.0) >= 70.0 && hard != Some(false) => ("check", acc(), "Gotowy na mocny trening".into()),
+            _ => ("leaf", acc(), "Dzień na spokojne tempo".into()),
         };
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((hero.4.alpha(0.20), 0.18, 0.22, 0.7)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((hero.4.alpha(0.20), 0.18, 0.22, 0.7)));
         // header: caps title · steps (fades out while hovered: the adjust button sits there)
         caps(c, t, cx, cy, &hero.0, FAINT, None);
         let ro = self.fx.v("garmin.hdr", if hov && !editing { 0.0 } else { 1.0 }, 160.0, Ease::Linear);
@@ -1256,7 +1495,11 @@ impl Desk {
                 let now = crate::data::now();
                 let (from, to) = (g["bbFrom"].as_i64(), g["bbTo"].as_i64());
                 let (a, b) = match (from, to) {
-                    (Some(a), Some(b)) if now - b > 2700 => (crate::data::hm(a), crate::data::hm(b)),
+                    (Some(a), Some(b)) if now - b > 2700 => {
+                        let day = |ts: i64| { let t = crate::data::local(ts); (t.tm_year, t.tm_yday) };
+                        let from = if day(a) == day(now) { crate::data::hm(a) } else { format!("{} {}", crate::i18n::tr("wczoraj"), crate::data::hm(a)) };
+                        (from, format!("sync {}", crate::data::hm(b)))
+                    }
                     _ => (format!("{} godz. temu", from.map(|a| ((now - a) as f64 / 3600.0).round().clamp(1.0, 24.0)).unwrap_or(24.0)), "teraz".to_string()),
                 };
                 let ts = st(10.0, 550.0);
@@ -1272,7 +1515,7 @@ impl Desk {
             for (i, v) in vitals.iter().enumerate() {
                 let vx = cx + i as f32 * vw;
                 let vs = st(18.0, 550.0).tnum();
-                let w1 = text(c, t, vx, vy, &v.1, &vs, if hot == v.0 { ACC } else if v.4 { WARN } else { FG }, true, None);
+                let w1 = text(c, t, vx, vy, &v.1, &vs, if hot == v.0 { acc() } else if v.4 { WARN } else { FG }, true, None);
                 if !v.2.is_empty() {
                     let us = st(11.0, 500.0);
                     let b = vy + ascent(t, &vs) - ascent(t, &us);
@@ -1313,15 +1556,25 @@ impl Desk {
             _ => ("Start · 5 km".into(), race_days.map(|d| d.to_string()).unwrap_or_default(), (if race_days == Some(1) { "dzień" } else { "dni" }).into(), "do startu".into()),
         };
         let insight: (&str, Rgba, String) = match foot.as_str() {
-            "year" => ("trophy", ACC, format!("Rok {year}: {} km · {year_n} {}", km1(r["yearKm"].as_f64().unwrap_or(0.0)), runs_word(year_n))),
-            "week" => ("calendar", ACC, format!("Tydzień {} km · poprzedni {}", km1(r["weekKm"].as_f64().unwrap_or(0.0)), km1(r["prevKm"].as_f64().unwrap_or(0.0)))),
+            "year" => ("trophy", acc(), format!("Rok {year}: {} km · {year_n} {}", km1(r["yearKm"].as_f64().unwrap_or(0.0)), runs_word(year_n))),
+            "week" => ("calendar", acc(), format!("Tydzień {} km · poprzedni {}", km1(r["weekKm"].as_f64().unwrap_or(0.0)), km1(r["prevKm"].as_f64().unwrap_or(0.0)))),
             _ => match r["last"].as_object() {
                 None => ("run", MUTED, "Brak biegów w historii".into()),
                 Some(l) => ("run", MUTED, format!("Ostatni bieg {} km · {}", km1(l.get("km").and_then(|v| v.as_f64()).unwrap_or(0.0)), l.get("ago").and_then(|v| v.as_str()).unwrap_or(""))),
             },
         };
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((Rgba(157.0 / 255.0, 189.0 / 255.0, 240.0 / 255.0, 0.16), 0.15, 0.2, 0.75)));
-        caps(c, t, cx, cy, &hero.0, FAINT, None);
+        // the previous week was that one last run: the footer has it already
+        let mut hero = hero;
+        let last_km = r["last"]["km"].as_f64().unwrap_or(-1.0);
+        if hero_key == "week" && !matches!(foot.as_str(), "year" | "week" | "hide") && km1(last_km) == km1(r["prevKm"].as_f64().unwrap_or(0.0)) {
+            hero.3.clear();
+        }
+        let workout = g["workout"].as_str().filter(|s| !s.is_empty() && show.iter().any(|x| x == "workout"));
+        let p5 = r["p5"].as_str().filter(|s| !s.is_empty() && show.iter().any(|x| x == "p5"));
+        // nothing run this week yet: today's session leads, the empty week goes below
+        let plan_first = hero_key == "week" && r["weekKm"].as_f64().unwrap_or(0.0) < 0.05 && workout.is_some();
+        Self::card_glass(c, x, y, w, BENTO_H, Some((Rgba(157.0 / 255.0, 189.0 / 255.0, 240.0 / 255.0, 0.16), 0.15, 0.2, 0.75)));
+        if plan_first { caps(c, t, cx, cy, "Dziś", acc(), None) } else { caps(c, t, cx, cy, &hero.0, FAINT, None) };
         if r["yearKm"].as_f64().is_some() {
             let ro = self.fx.v("running.hdr", if hov && !editing { 0.0 } else { 1.0 }, 160.0, Ease::Linear);
             let right = if hero_key == "year" || foot == "year" {
@@ -1338,24 +1591,38 @@ impl Desk {
         let ptr = self.ptr;
         let eb_hov = ptr.map(|p| p.0 >= cx + cw - 26.0 && p.0 < cx + cw && p.1 >= cy - 6.0 && p.1 < cy + 20.0).unwrap_or(false);
         edit_btn(c, t, &mut self.fx, &mut self.hits, "running", cx + cw - 26.0, cy - 6.0, hov && !editing, eb_hov, "running");
+        if let Some(wk) = workout.filter(|_| plan_first) {
+            let ts = st(22.0, 600.0);
+            text(c, t, cx, cy + HERO_Y, wk, &ts, FG, true, Some(cw));
+            let ds = st(12.0, 500.0);
+            let top = cy + HERO_Y + line_h(t, &ts) + 4.0;
+            let lh = line_h(t, &ds) * 1.1;
+            for (i, l) in crate::gfx::wrap(t, g["workoutDetail"].as_str().unwrap_or(""), &ds, cw, 2).iter().enumerate() {
+                text(c, t, cx, top + i as f32 * lh, l, &ds, MUTED, true, None);
+            }
+        } else {
         let hs = hero_style();
         let hw = text(c, t, cx, cy + HERO_Y, &hero.1, &hs, FG, true, None);
         let base = cy + HERO_Y + ascent(t, &hs);
         let q1 = st(15.0, 650.0);
-        text(c, t, cx + hw + 10.0, base - 20.0, &hero.2, &q1, ACC, true, None);
+        text(c, t, cx + hw + 10.0, base - 20.0, &hero.2, &q1, acc(), true, None);
         { let q1h = line_h(t, &q1); text(c, t, cx + hw + 10.0, base - 20.0 + q1h, &hero.3, &st(11.0, 500.0), MUTED, true, None); }
-        if let Some(p5) = r["p5"].as_str().filter(|s| !s.is_empty() && show.iter().any(|x| x == "p5")) {
+        if let Some(p5) = p5 {
             let ps = st(24.0, 400.0).tnum();
             let pw = width(t, p5, &ps);
-            text(c, t, cx + cw - pw, base - 20.0, p5, &ps, FG, true, None);
+            // next to the unit, what it is above it: alone in the corner it read as a time of day. The line under
+            // the unit keeps its room
+            let py = base - 36.0;
+            text(c, t, cx + cw - pw, py, p5, &ps, FG, true, None);
             let ls = st(11.0, 500.0);
             // what the time is for; the short form when the line next to the hero needs the room
             let sub_w = width(t, &hero.3, &ls);
             let room = cw - hw - 10.0 - sub_w - 8.0;
             let lab = if width(t, "prognoza 5 km", &ls) <= room { "prognoza 5 km" } else { "5 km" };
             let lw = width(t, lab, &ls);
-            let psh = line_h(t, &ps);
-            text(c, t, cx + cw - lw, base - 20.0 + psh, lab, &ls, MUTED, true, None);
+            let lab_h = line_h(t, &ls);
+            text(c, t, cx + cw - lw, py - lab_h + 3.0, lab, &ls, MUTED, true, None);
+        }
         }
         // the days that are left (today ringed, race day flagged), else this week
         let strip_on = show.iter().any(|x| x == "strip");
@@ -1376,14 +1643,14 @@ impl Desk {
                 // the weekday's initial in the UI language (N P W Ś C P S, S M T W T F S ...)
                 let l = crate::i18n::day_initial(wd);
                 let lw = width(t, &l, &ls);
-                text(c, t, (ccx - lw / 2.0).round(), sy, &l, &ls, if today { ACC } else if is_race { WARN } else { MUTED }, true, None);
+                text(c, t, (ccx - lw / 2.0).round(), sy, &l, &ls, if today { acc() } else if is_race { WARN } else { MUTED }, true, None);
                 let (rx, ry) = (ccx - 10.0, sy + 18.0);
-                let fillc = if km > 0.0 { Some(ACC.alpha(0.7)) } else if is_race { Some(WARN.alpha(0.18)) } else { None };
+                let fillc = if km > 0.0 { Some(acc().alpha(0.7)) } else if is_race { Some(WARN.alpha(0.18)) } else { None };
                 if let Some(f) = fillc {
                     rect(c, rx, ry, 20.0, 20.0, 10.0, f);
                 }
                 if today {
-                    border(c, rx, ry, 20.0, 20.0, 10.0, 1.5, ACC);
+                    border(c, rx, ry, 20.0, 20.0, 10.0, 1.5, acc());
                 }
                 if !today && !is_race && km <= 0.0 {
                     circle(c, ccx, ry + 10.0, 2.0, WHITE.alpha(0.28));
@@ -1394,9 +1661,28 @@ impl Desk {
             }
         }
         // today's session (Garmin plan)
-        if let Some(wk) = g["workout"].as_str().filter(|s| !s.is_empty() && show.iter().any(|x| x == "workout")) {
+        if plan_first {
+            // the week so far and the 5 km prediction, side by side
+            let wy = if strip_on { cy + BAND_Y + 64.0 } else { cy + BAND_Y + 10.0 };
+            let vs = st(20.0, 550.0).tnum();
+            let ls = st(11.0, 500.0);
+            let unit = |c: &mut Canvas, t: &mut Text, x: f32, s: &str| {
+                let y = wy + 16.0 + ascent(t, &vs) - ascent(t, &ls);
+                text(c, t, x, y, s, &ls, MUTED, true, None)
+            };
+            caps(c, t, cx, wy, &hero.0, FAINT, None);
+            let vw = text(c, t, cx, wy + 16.0, &hero.1, &vs, FG, true, None);
+            let sub = if hero.3.is_empty() { hero.2.clone() } else { format!("{} · {}", hero.2, hero.3) };
+            unit(c, t, cx + vw + 4.0, &sub);
+            if let Some(p5) = p5 {
+                let lw = width(t, "prognoza 5 km", &ls);
+                text(c, t, cx + cw - lw, wy, "prognoza 5 km", &ls, MUTED, true, None);
+                let pw = width(t, p5, &vs);
+                text(c, t, cx + cw - pw, wy + 16.0, p5, &vs, FG, true, None);
+            }
+        } else if let Some(wk) = workout {
             let wy = if strip_on { cy + BAND_Y + 60.0 } else { cy + BAND_Y + 10.0 };
-            caps(c, t, cx, wy, "Dziś", ACC, None);
+            caps(c, t, cx, wy, "Dziś", acc(), None);
             text(c, t, cx, wy + 16.0, wk, &st(16.0, 650.0), FG, true, Some(cw));
             let ds = st(11.0, 500.0);
             let lines = crate::gfx::wrap(t, g["workoutDetail"].as_str().unwrap_or(""), &ds, cw, 2);
@@ -1419,9 +1705,7 @@ impl Desk {
         if !self.intent.engaged {
             return s;
         }
-        let by = self.bento_y;
-        for (k, x, w) in self.slots() {
-            let cx = 40.0 + x;
+        for (k, cx, by, w) in self.slots() {
             if p.0 >= cx && p.0 < cx + w && p.1 >= by && p.1 < by + BENTO_H {
                 s += &k;
                 if k == "garmin" && !self.editing("garmin") {
@@ -1455,8 +1739,8 @@ impl Desk {
     // the card under the pointer ("" = none), for the hover intent
     pub fn zone(&self) -> String {
         let Some(p) = self.ptr else { return String::new() };
-        let by = self.bento_y;
-        self.slots().into_iter().find(|(_, x, w)| p.0 >= 40.0 + x && p.0 < 40.0 + x + w && p.1 >= by && p.1 < by + BENTO_H).map(|s| s.0).unwrap_or_default()
+        // the last one drawn is on top
+        self.slots().into_iter().rev().find(|(_, x, y, w)| p.0 >= *x && p.0 < x + w && p.1 >= *y && p.1 < y + BENTO_H).map(|s| s.0).unwrap_or_default()
     }
     pub fn stage_click(&mut self) -> bool {
         let Some(p) = self.ptr else { return false };

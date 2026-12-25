@@ -534,7 +534,7 @@ void main() {
                     float wy = -flap * 0.55 * ax + 0.35 * ax * ax;          // wing curve (y down)
                     float d = abs(q.y - wy) * 5.5 * sc;
                     float a = smoothstep(1.1, 0.25, d) * smoothstep(1.05, 0.85, ax);
-                    over(acc, birdC, a * 0.75 * (1.0 - fog));
+                    over(acc, birdC, a * 0.28 * (1.0 - fog));   // faint: they cross behind the forecast
                 }
             }
         }

@@ -35,8 +35,10 @@ mod text;
 mod i18n;
 mod theme;
 mod tray;
+mod desklook;
 mod desktop;
 mod lock;
+mod locklook;
 mod appwin;
 mod edit;
 mod files;
@@ -199,34 +201,25 @@ fn main() {
     // `--lock-clock-png file`: the lock screen's date and clock as Ustawienia > Ekran blokady set them, for checks
     if args.get(1).map(|s| s.as_str()) == Some("--lock-clock-png") {
         let mut t = text::Text::new();
-        let pm = lock::clock_pm(&mut t, 1280);
+        let pm = locklook::clock_pm(&mut t, &locklook::of(&desktop::Cfg::load()), 1280, 1080).0;
         let mut bg = tiny_skia::Pixmap::new(pm.width(), pm.height()).expect("pixmap");
         bg.fill(tiny_skia::Color::from_rgba8(38, 48, 74, 255));
         bg.draw_pixmap(0, 0, pm.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
         bg.save_png(args.get(2).map(|s| s.as_str()).unwrap_or("lock-clock.png")).expect("png");
         return;
     }
+    if args.get(1).map(|s| s.as_str()) == Some("--lock-png") {
+        return lock::png(&args[2..]);
+    }
     // `--desk-png dir`: the desktop stage and the weather card (cached data), for checks
     if args.get(1).map(|s| s.as_str()) == Some("--desk-png") {
         let mut t = text::Text::new();
-        let mut d = desktop::Desk::new();
-        let rd = |n: &str| -> serde_json::Value { std::fs::read_to_string(format!("{}/.cache/mist/{n}.json", std::env::var("HOME").unwrap_or_default())).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default() };
-        d.weather = rd("weather");
-        d.garmin = rd("garmin");
-        d.running = rd("running");
-        d.cal = rd("calendar");
-        // the extra widgets: fixed stats and a demo player (cover = the first cached art), so checks are stable
-        d.stats = (23, 9.4, 31.2, 2.4 * 1048576.0);
-        // Sieć: a fixed two minutes; Skupienie: a session with 18 minutes to go, two done
-        for i in 0..deskwidgets::NET_CAP {
-            let k = i as f64;
-            d.net.push((1.6 + 1.2 * (k * 0.21).sin() + 0.9 * (k * 0.057 + 1.0).sin().max(0.0) * (k * 0.9).cos().abs()) * 1048576.0, 2.0);
+        let mut d = desktop::Desk::sample(desktop::Cfg::load());
+        // MIST_OUT=WxH: on a monitor of this size
+        if let Some((w, h)) = std::env::var("MIST_OUT").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
+            d.out = (w, h);
         }
-        // Urządzenia: a desktop (no battery), the phone charging, headphones on Bluetooth
-        d.devs = (None, Some(bar::Phone { pair: false, charging: true, battery: 64 }), true, Some(Some(0.82)));
-        d.focus = deskwidgets::Focus { phase: 1, end: data::now() + 18 * 60, left: 0, done: 2, day: 0 };
-        let art = std::fs::read_dir(format!("{}/.cache/mist", std::env::var("HOME").unwrap_or_default())).ok().and_then(|mut r| r.find_map(|e| e.ok().map(|e| e.path()).filter(|p| p.file_name().map(|n| n.to_string_lossy().starts_with("art-")).unwrap_or(false)).map(|p| p.to_string_lossy().to_string()))).unwrap_or_default();
-        d.player = Some(media::Player { identity: "Spotify".into(), playing: true, title: "Midnight City".into(), artist: "M83".into(), album: "Hurry Up, We're Dreaming".into(), art, length: 243.0, position: 97.0, can_next: true, can_prev: true, can_toggle: true, ..Default::default() });
+        d.relayout(&mut t);
         // MIST_EDIT=garmin,running,weather: those cards turned to their settings (the backs settled)
         if let Ok(e) = std::env::var("MIST_EDIT") {
             for k in ["garmin", "running", "music", "calendar", "system", "clocks", "net", "focus", "year"] {
@@ -293,9 +286,9 @@ fn main() {
         eprintln!("card again {:?}", t0.elapsed());
         c.pm.save_png(format!("{}/card.png", args[2])).unwrap();
         // where the shell puts them on a 1920 px monitor (stage, card window, the sky under it), for docs/img
-        let (cx, cy) = d.card_at(&mut t);
+        let (cx, cy) = d.card_at();
         let layout = serde_json::json!({
-            "stage": [(d.out_w - desktop::STAGE_W as i32) / 2, desktop::STAGE_TOP],
+            "stage": [d.lay.stage.0, d.lay.stage.1],
             "card": [cx - p as i32, cy - p as i32],
             "sky": [cx + 1, cy + 1, desktop::WX_W as i32 - 2, desktop::BENTO_H as i32 - 2],
         });
@@ -317,7 +310,7 @@ fn main() {
         return png(&args);
     }
     // `--island-states <dir> [state..]`: the idle pill settled in each state (island::demo_state names joined
-    // with '+', "idle" = nothing live) over a plain backdrop, the top 48 px into <dir>/<state>.png
+    // with '+', "idle" = nothing live) over a plain backdrop, the top 48 px (130 with "glance") into <dir>/<state>.png
     if args.get(1).map(|s| s.as_str()) == Some("--island-states") {
         let dir = std::path::PathBuf::from(args.get(2).cloned().unwrap_or_else(|| ".".into()));
         let _ = std::fs::create_dir_all(&dir);
@@ -357,8 +350,9 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_millis(33));
                 }
             }
-            let mut out = gfx::Canvas::new(island::WIN_W, 48);
-            out.rrect(0.0, 0.0, island::WIN_W as f32, 48.0, 0.0, gfx::Rgba::hex("#3b4a63"));
+            let oh = if st.contains("glance") { 130 } else { 48 };
+            let mut out = gfx::Canvas::new(island::WIN_W, oh);
+            out.rrect(0.0, 0.0, island::WIN_W as f32, oh as f32, 0.0, gfx::Rgba::hex("#3b4a63"));
             out.pm.draw_pixmap(0, 0, c.pm.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
             out.pm.save_png(dir.join(format!("{st}.png"))).unwrap();
             println!("{st}: w {:.0}", isl.w.cur);

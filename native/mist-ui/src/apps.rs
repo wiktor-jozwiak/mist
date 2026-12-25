@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+#[derive(Default)]
 pub struct Entry {
     pub id: String,
     pub name: String,
@@ -266,26 +267,16 @@ impl Icons {
         if name.starts_with('/') {
             return std::path::Path::new(name).exists().then(|| name.to_string());
         }
-        for t in self.order.clone() {
-            let Some(th) = self.load(&t) else { continue };
-            let mut best: Option<(u32, String)> = None;
-            for d in &th.dirs {
-                for b in &th.bases {
-                    for ext in ["svg", "png"] {
-                        let p = format!("{b}/{}/{name}.{ext}", d.path);
-                        if !std::path::Path::new(&p).exists() {
-                            continue;
-                        }
-                        let dist = if d.scalable || (size >= d.min && size <= d.max) { 0 } else if size < d.min { d.min - size } else { size - d.max };
-                        // prefer exact, then bigger, then scalable
-                        let score = dist * 2 + if d.size < size && !d.scalable { 1 } else { 0 };
-                        if best.as_ref().map(|(s, _)| score < *s).unwrap_or(true) {
-                            best = Some((score, p));
-                        }
-                    }
+        // the user's theme itself, then the icon the app installed (hicolor), then the themes it inherits: those redraw
+        // apps as others (MacTahoe has a Keynote for Impress, one play button for mpv and qv4l2)
+        let order = self.order.clone();
+        for (i, t) in order.iter().enumerate() {
+            if i == 1 {
+                if let Some(p) = self.find_in("hicolor", name, size, true) {
+                    return Some(p);
                 }
             }
-            if let Some((_, p)) = best {
+            if let Some(p) = self.find_in(t, name, size, false) {
                 return Some(p);
             }
         }
@@ -296,6 +287,33 @@ impl Icons {
             }
         }
         None
+    }
+    // the best file in one theme; `apps`: only its application icons, and none smaller than OWN_MIN (a 32 px one
+    // blown up looks worse than a theme's)
+    fn find_in(&mut self, theme: &str, name: &str, size: u32, apps: bool) -> Option<String> {
+        const OWN_MIN: u32 = 64;
+        let th = self.load(theme)?;
+        let mut best: Option<(u32, String)> = None;
+        for d in &th.dirs {
+            if apps && !(d.path.ends_with("/apps") && (d.scalable || d.size >= OWN_MIN.min(size))) {
+                continue;
+            }
+            for b in &th.bases {
+                for ext in ["svg", "png"] {
+                    let p = format!("{b}/{}/{name}.{ext}", d.path);
+                    if !std::path::Path::new(&p).exists() {
+                        continue;
+                    }
+                    let dist = if d.scalable || (size >= d.min && size <= d.max) { 0 } else if size < d.min { d.min - size } else { size - d.max };
+                    // prefer exact, then bigger, then scalable
+                    let score = dist * 2 + if d.size < size && !d.scalable { 1 } else { 0 };
+                    if best.as_ref().map(|(s, _)| score < *s).unwrap_or(true) {
+                        best = Some((score, p));
+                    }
+                }
+            }
+        }
+        best.map(|(_, p)| p)
     }
 
     pub fn image(&mut self, name: &str, size: u32) -> Option<Rc<Image>> {
@@ -355,4 +373,42 @@ pub fn decode(path: &str, size: u32) -> Option<Image> {
         pm.draw_pixmap(0, 0, src.as_ref(), &paint, tiny_skia::Transform::from_row(k, 0.0, 0.0, k, tx, ty), None);
     }
     Some(Image { w: size, h: size, rgba: pm.take() })
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    #[test]
+    fn own_icon_before_an_inherited_theme() {
+        let root = std::env::temp_dir().join(format!("mist-icons-{}", std::process::id()));
+        let put = |p: &str| {
+            let f = root.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "").unwrap();
+        };
+        put("mine/apps/a.svg");
+        for n in ["a", "b", "c", "d"] {
+            put(&format!("parent/apps/{n}.svg"));
+        }
+        for n in ["a", "b"] {
+            put(&format!("hicolor/256x256/apps/{n}.png"));
+        }
+        put("hicolor/32x32/apps/c.png");
+        put("hicolor/256x256/mimetypes/d.png");
+        let dir = |path: &str, size: u32, scalable: bool| Dir { path: path.into(), size, min: size, max: size, scalable };
+        let theme = |n: &str, dirs| Some(Theme { bases: vec![root.join(n).to_string_lossy().into()], dirs, inherits: Vec::new() });
+        let mut themes = HashMap::new();
+        themes.insert("mine".to_string(), theme("mine", vec![dir("apps", 64, true)]));
+        themes.insert("parent".to_string(), theme("parent", vec![dir("apps", 64, true)]));
+        themes.insert("hicolor".to_string(), theme("hicolor", vec![dir("32x32/apps", 32, false), dir("256x256/apps", 256, false), dir("256x256/mimetypes", 256, false)]));
+        let mut ic = Icons { themes, order: ["mine", "parent", "hicolor"].map(String::from).to_vec(), cache: HashMap::new() };
+        let mut from = |n: &str| ic.find(n, 96).map(|p| p[root.to_string_lossy().len() + 1..].to_string()).unwrap();
+        // the picked theme, the app's own, then the inherited one (the app's own is tiny / it is no app icon)
+        assert_eq!(from("a"), "mine/apps/a.svg");
+        assert_eq!(from("b"), "hicolor/256x256/apps/b.png");
+        assert_eq!(from("c"), "parent/apps/c.svg");
+        assert_eq!(from("d"), "parent/apps/d.svg");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

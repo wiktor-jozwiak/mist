@@ -4,6 +4,7 @@
 // macOS look: the photo wallpaper, blurred and dimmed once awake (first key / mouse move, back after 30 s
 // idle with an empty field), the date above big glass numerals at the top, avatar + name + password
 // capsule at the bottom of the main monitor; a wrong password shakes the capsule and clears it.
+use crate::locklook::{Blur, Look, FIELD_H, PB_M, PB_R};
 use crate::gfx::{Canvas, Rgba};
 use crate::text::{Style, Text};
 use calloop::timer::{TimeoutAction, Timer};
@@ -203,8 +204,6 @@ enum Hit {
     Power,
     Item(usize),
 }
-const PB_R: f32 = 20.0; // the power button's radius
-const PB_M: f32 = 28.0; // its margin from the corner
 const MENU_W: f32 = 268.0;
 const ITEM_H: f32 = 40.0;
 
@@ -393,8 +392,12 @@ fn photo_path() -> String {
     let c: serde_json::Value = std::fs::read_to_string(format!("{}/.config/mist/wallpaper.json", home())).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     c["image"].as_str().filter(|s| !s.is_empty()).map(String::from).unwrap_or(format!("{}/glow-ember.png", crate::paths::wallpaper_dir()))
 }
+// the lock screen's own photo; the desktop's when there is none or its file is gone
+fn own_photo() -> String {
+    lk().photo.clone().filter(|p| std::path::Path::new(p).is_file()).unwrap_or_else(photo_path)
+}
 // the photo cropped to w x h, premultiplied RGBA (opaque)
-fn photo(path: &str, w: u32, h: u32) -> Pixmap {
+pub fn photo(path: &str, w: u32, h: u32) -> Pixmap {
     let mut pm = Pixmap::new(w, h).unwrap();
     pm.fill(tiny_skia::Color::from_rgba8(0x0b, 0x0f, 0x18, 255));
     if let Some(im) = image::ImageReader::open(path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.decode().ok()) {
@@ -432,7 +435,7 @@ fn box_blur(buf: &mut [f32], w: usize, h: usize, r: usize) {
     }
 }
 // MultiEffect blur .85 (of 64), saturation +.12, brightness -.08: at half size, 3 box passes, back up
-fn frosted(src: &Pixmap) -> Pixmap {
+pub fn frosted(src: &Pixmap, r: usize) -> Pixmap {
     let (w, h) = (src.width(), src.height());
     let (hw, hh) = ((w / 2).max(1), (h / 2).max(1));
     let mut small = Pixmap::new(hw, hh).unwrap();
@@ -441,7 +444,7 @@ fn frosted(src: &Pixmap) -> Pixmap {
     let mut ch: Vec<Vec<f32>> = (0..3).map(|c| small.data().chunks_exact(4).map(|p| p[c] as f32).collect()).collect();
     for c in ch.iter_mut() {
         for _ in 0..3 {
-            box_blur(c, hw as usize, hh as usize, 9);
+            box_blur(c, hw as usize, hh as usize, r);
         }
     }
     let d = small.data_mut();
@@ -460,7 +463,7 @@ fn frosted(src: &Pixmap) -> Pixmap {
     out
 }
 
-fn glyph(c: &mut Canvas, t: &mut Text, cx: f32, cy: f32, cp: u32, size: f32, col: Rgba) {
+pub fn glyph(c: &mut Canvas, t: &mut Text, cx: f32, cy: f32, cp: u32, size: f32, col: Rgba) {
     let s = char::from_u32(cp).unwrap_or(' ').to_string();
     let st = Style::icon(size);
     let w = t.width(&s, &st);
@@ -468,9 +471,6 @@ fn glyph(c: &mut Canvas, t: &mut Text, cx: f32, cy: f32, cp: u32, size: f32, col
 }
 
 // ------------------------------------------------------------------ the locker
-// the password capsule
-const FIELD_W: f32 = 244.0;
-const FIELD_H: f32 = 36.0;
 struct LSurf {
     output: wl_output::WlOutput,
     name: String,
@@ -479,7 +479,7 @@ struct LSurf {
     h: u32,
     sharp: Option<Pixmap>,
     blurred: Option<Pixmap>,
-    clock: Option<(i64, Pixmap)>, // date + glass time, per minute
+    clock: Option<(i64, (Pixmap, i32))>, // date + glass time and where it goes, per minute
     // (sharp, frosted), each with the vignette: a frame mixes the two by the awake level, then the clock and the
     // field (was the whole screen of every monitor per key, ~27 ms each); sharp/blurred are dropped once built
     base: Option<(Pixmap, Pixmap)>,
@@ -544,74 +544,9 @@ struct L {
 }
 
 // Ustawienia > Ekran blokady: one read of widgets.json ("lock") for this lock's life
-fn lo(key: &str) -> String {
-    static C: std::sync::OnceLock<crate::desktop::Cfg> = std::sync::OnceLock::new();
-    C.get_or_init(crate::desktop::Cfg::load).s("lock", key)
-}
-
-// date + glass numerals (MacLock clock column), cached per minute by the caller
-// (`mist-ui --lock-clock-png file` writes it over a dark ground, for checks)
-pub fn clock_pm(t: &mut crate::text::Text, w: u32) -> Pixmap {
-    let now = crate::data::now();
-    let tm = crate::data::local(now);
-    const DAYS: [&str; 7] = ["Niedziela", "Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota"];
-    let date = format!("{}, {} {}", DAYS[tm.tm_wday as usize], tm.tm_mday, crate::data::MONTHS_GEN[tm.tm_mon as usize]);
-    // Ustawienia > Ekran blokady: the clock's size, weight and colour, the date, 12 or 24 hours. The room it
-    // takes stays that of the big clock, so the rest of the screen never moves
-    let (size, wght, colour, date_on, h12) = (lo("clock"), lo("clockw"), lo("clockc"), lo("date"), lo("h12") == "12");
-    let date = if lo("datef") == "short" { format!("{}, {}.{:02}", crate::data::DAYS_SHORT[tm.tm_wday as usize], tm.tm_mday, tm.tm_mon + 1) } else { date };
-    let time = crate::desktop::clock_str(now, h12);
-    let ds = Style::ui(24.0, 600.0);
-    let dh = crate::desktop::line_h(t, &ds);
-    let k = match size.as_str() { "small" => 0.62f32, "hide" => 0.0, _ => 1.0 };
-    let th = crate::desktop::line_h(t, &Style::ui(176.0, 700.0).spaced(-5.0)) - 44.0;
-    let ts = Style::ui((176.0 * k).max(1.0), match wght.as_str() { "thin" => 300.0, "bold" => 850.0, _ => 700.0 }).spaced(-5.0 * k);
-    let th_k = th * k;
-    let pad = 60.0;
-    let mut out = Canvas::new(w, (dh + th + 2.0 * pad) as u32);
-    // date: shadow black .25, blur .5, 1 px down
-    let mut l = Canvas::new(w, (dh + 2.0 * pad) as u32);
-    let dw = t.width(&date, &ds);
-    if date_on != "hide" {
-        crate::desktop::text(&mut l, t, ((w as f32 - dw) / 2.0).round(), pad, &date, &ds, Rgba(1.0, 1.0, 1.0, 0.92), false, None);
-    }
-    crate::desktop::put_with_shadow(&mut out, &l.pm, 0, 0, 6.4, Rgba(0.0, 0.0, 0.0, 1.0), 0.25, 1);
-    // time: the glyphs' alpha painted with the glass gradient (glasstext.frag), shadow .16 blur 40, 6 px down
-    let tw = t.width(&time, &ts);
-    let mut g = Canvas::new(w, (th + 2.0 * pad) as u32);
-    let ty = pad; // the item's top; the glyphs sit 20 px higher (topPadding -20)
-    if k > 0.0 {
-        crate::desktop::text(&mut g, t, ((w as f32 - tw) / 2.0).round(), ty - 20.0 * k, &time, &ts, Rgba(1.0, 1.0, 1.0, 1.0), false, None);
-    }
-    let tint = crate::desktop::clock_colour(&colour);
-    let th = th_k.max(1.0);
-    let (c_top, c_mid, c_bot) = ([1.0f32, 1.0, 1.0, 0.97], [1.0f32, 1.0, 1.0, 0.84], [220.0 / 255.0, 232.0 / 255.0, 1.0, 0.74]);
-    let (gw, gh) = (g.pm.width() as usize, g.pm.height() as usize);
-    let d = g.pm.data_mut();
-    for y in 0..gh {
-        let v = ((y as f32 - ty) / th).clamp(0.0, 1.0);
-        let c = if v < 0.5 {
-            let k = v / 0.5;
-            [0, 1, 2, 3].map(|i| c_top[i] + (c_mid[i] - c_top[i]) * k)
-        } else {
-            let k = (v - 0.5) / 0.5;
-            [0, 1, 2, 3].map(|i| c_mid[i] + (c_bot[i] - c_mid[i]) * k)
-        };
-        let c = [c[0] * tint.0, c[1] * tint.1, c[2] * tint.2, c[3]];
-        for x in 0..gw {
-            let i = (y * gw + x) * 4;
-            let a = d[i + 3] as f32 / 255.0 * c[3];
-            d[i] = (c[0] * a * 255.0) as u8;
-            d[i + 1] = (c[1] * a * 255.0) as u8;
-            d[i + 2] = (c[2] * a * 255.0) as u8;
-            d[i + 3] = (a * 255.0) as u8;
-        }
-    }
-    let sh = crate::desktop::drop_shadow(&g.pm, 16.0, Rgba(2.0 / 255.0, 6.0 / 255.0, 16.0 / 255.0, 1.0), 0.16, 0, 6);
-    let oy = dh as i32;
-    out.pm.draw_pixmap(0, oy, sh.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-    out.pm.draw_pixmap(0, oy, g.pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-    out.pm
+fn lk() -> &'static Look {
+    static C: std::sync::OnceLock<Look> = std::sync::OnceLock::new();
+    C.get_or_init(|| crate::locklook::of(&crate::desktop::Cfg::load()))
 }
 
 impl L {
@@ -695,32 +630,27 @@ impl L {
             }
         }
         if self.surfs[i].base.is_none() {
-            let p = photo(&self.wall, w, h);
-            self.surfs[i].blurred = Some(frosted(&p));
+            let mut p = photo(&self.wall, w, h);
+            crate::locklook::tone(&mut p, lk());
+            self.surfs[i].blurred = Some(frosted(&p, lk().blur_r));
             self.surfs[i].sharp = Some(p);
         }
         let minute = crate::data::now() / 60;
         if self.surfs[i].clock.as_ref().map(|c| c.0 != minute).unwrap_or(true) {
-            let pm = clock_pm(&mut self.text, w);
+            let pm = crate::locklook::clock_pm(&mut self.text, lk(), w, h);
             self.surfs[i].clock = Some((minute, pm));
         }
         let t0 = Instant::now();
         let aw = self.awake.value();
         // Rozmycie tapety: sharp until woken (the default), always, never
-        let k = match lo("blur").as_str() { "always" => 256, "never" => 0, _ => (aw.clamp(0.0, 1.0) * 256.0).round() as u16 };
+        let k = match lk().blur { Blur::Always => 256, Blur::Never => 0, Blur::Wake => (aw.clamp(0.0, 1.0) * 256.0).round() as u16 };
         let s = &mut self.surfs[i];
         let rebuilt = s.base.as_ref().map(|b| b.0.width() != w || b.0.height() != h).unwrap_or(true);
         if rebuilt {
-            // Przyciemnienie: the vignette's strength, and a veil over the whole photo
-            let dim: (f32, f32) = match lo("dim").as_str() { "none" => (0.0, 0.0), "strong" => (1.0, 0.28), _ => (1.0, 0.0) };
             let layer = |bg: &Pixmap| {
                 let mut c = Canvas::new(w, h);
                 c.pm.draw_pixmap(0, 0, bg.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-                // soft vignette top and bottom
-                if let Some(p) = crate::gfx::rrect_path(0.0, 0.0, w as f32, h as f32, 0.0) {
-                    let k = Rgba(0.0, 0.0, 0.0, 1.0);
-                    crate::desktop::fill_lin(&mut c, &p, (0.0, 0.0), (0.0, h as f32), &[(0.0, k.alpha(0.22 * dim.0 + dim.1)), (0.32, k.alpha(dim.1)), (0.7, k.alpha(dim.1)), (1.0, k.alpha(0.30 * dim.0 + dim.1))]);
-                }
+                crate::locklook::shade(&mut c, lk());
                 c.pm
             };
             let (a, b) = (layer(s.sharp.as_ref().unwrap()), layer(s.blurred.as_ref().unwrap()));
@@ -739,14 +669,26 @@ impl L {
         let mut c = std::mem::replace(&mut s.canvas, Canvas::new(1, 1));
         let (a, b) = s.base.as_ref().unwrap();
         mix(c.pm.data_mut(), a.data(), b.data(), k);
-        if let Some((_, pm)) = &s.clock {
-            c.pm.draw_pixmap(0, (h as f32 * if lo("pos") == "middle" { 0.26 } else { 0.075 }).round() as i32 - 60, pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        if let Some((_, (pm, y))) = &s.clock {
+            c.pm.draw_pixmap(0, *y, pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
         if field {
             // the frosted layer behind the field's glass
-            let bl = self.surfs[i].base.take();
-            self.who(&mut c, w as f32, h as f32, bl.as_ref().map(|b| &b.1));
-            self.surfs[i].base = bl;
+            // Avatar i pole hasła, po wybudzeniu: they come in over what is there
+            let show = if lk().who_wake { (aw.clamp(0.0, 1.0) * 256.0).round() as u16 } else { 256 };
+            if show > 0 {
+                let u = crate::locklook::who(&mut self.text, lk(), w as f32, h as f32);
+                let row = w as usize * 4;
+                let rows = ((u.top - 40.0).max(0.0) as usize * row)..((u.end + 40.0).min(h as f32) as usize * row);
+                let under = (show < 256).then(|| c.pm.data()[rows.clone()].to_vec());
+                let bl = self.surfs[i].base.take();
+                self.who(&mut c, w as f32, h as f32, bl.as_ref().map(|b| &b.1));
+                self.surfs[i].base = bl;
+                if let Some(under) = under {
+                    let over = c.pm.data()[rows.clone()].to_vec();
+                    mix(&mut c.pm.data_mut()[rows], &under, &over, show);
+                }
+            }
             self.chrome(&mut c, w as f32, h as f32);
         }
         let Ok((buf, data)) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888) else {
@@ -771,76 +713,20 @@ impl L {
     }
     // the avatar's top (who)
     fn field_top(&mut self, h: f32) -> f32 {
-        let t = &mut self.text;
-        let nh = crate::desktop::line_h(t, &Style::ui(17.0, 600.0));
-        let hh = crate::desktop::line_h(t, &Style::ui(13.0, 500.0));
-        h - (h * 0.09).round() - (72.0 + 12.0 + nh + 14.0 + FIELD_H + 12.0 + hh) - 30.0
+        crate::locklook::who(&mut self.text, lk(), 1920.0, h).top
     }
 
     // avatar, name, password capsule, hint
     fn who(&mut self, c: &mut Canvas, w: f32, h: f32, frost: Option<&Pixmap>) {
         let dx = self.shake_x();
         let t = &mut self.text;
-        let raised = Rgba(0.0, 0.0, 0.0, 0.18);
-        let ns = Style::ui(17.0, 600.0);
-        let hs = Style::ui(13.0, 500.0);
-        let (nh, hh) = (crate::desktop::line_h(t, &ns), crate::desktop::line_h(t, &hs));
-        let total = 72.0 + 12.0 + nh + 14.0 + FIELD_H + 12.0 + hh;
-        let top = h - (h * 0.09).round() - total;
-        let cx = w / 2.0;
-        // avatar (picture or initials on the grey gradient), shadow .28 blur .6, 2 px down
-        let mut a = Canvas::new(72 + 60, 72 + 60);
-        match &self.face {
-            Some(f) => {
-                let mut m = tiny_skia::Mask::new(a.pm.width(), a.pm.height()).unwrap();
-                let mut pb = tiny_skia::PathBuilder::new();
-                pb.push_circle(66.0, 66.0, 36.0);
-                if let Some(p) = pb.finish() {
-                    m.fill_path(&p, tiny_skia::FillRule::Winding, true, Transform::identity());
-                }
-                let k = 72.0 / f.width().min(f.height()) as f32;
-                let (fw, fh) = (f.width() as f32 * k, f.height() as f32 * k);
-                a.pm.draw_pixmap(0, 0, f.as_ref(), &PixmapPaint { quality: tiny_skia::FilterQuality::Bicubic, ..Default::default() }, Transform::from_row(k, 0.0, 0.0, k, 30.0 + (72.0 - fw) / 2.0, 30.0 + (72.0 - fh) / 2.0), Some(&m));
-            }
-            None => {
-                let mut pb = tiny_skia::PathBuilder::new();
-                pb.push_circle(66.0, 66.0, 36.0);
-                if let Some(p) = pb.finish() {
-                    crate::desktop::fill_lin(&mut a, &p, (0.0, 30.0), (0.0, 102.0), &[(0.0, Rgba::hex("#a9b1be")), (1.0, Rgba::hex("#6c7482"))]);
-                }
-                let ini: String = self.full_name.split(' ').filter(|s| !s.is_empty()).take(2).filter_map(|s| s.chars().next()).flat_map(|c| c.to_uppercase()).collect();
-                let is = Style::ui(28.0, 600.0);
-                let iw = t.width(&ini, &is);
-                let ih = crate::desktop::line_h(t, &is);
-                crate::desktop::text(&mut a, t, 66.0 - iw / 2.0, 66.0 - ih / 2.0, &ini, &is, Rgba(1.0, 1.0, 1.0, 1.0), false, None);
-            }
-        }
-        // hairline ring: the avatar stays apart from a light wallpaper
-        crate::desktop::border(&mut a, 30.0, 30.0, 72.0, 72.0, 36.0, 1.0, Rgba(1.0, 1.0, 1.0, 0.22));
-        if lo("avatar") != "hide" {
-            crate::desktop::put_with_shadow(c, &a.pm, (cx - 66.0) as i32, (top - 30.0) as i32, 7.7, Rgba(0.0, 0.0, 0.0, 1.0), 0.28, 2);
-        }
-        // name
-        let mut y = top + 72.0 + 12.0;
-        let nw = t.width(&self.full_name, &ns);
-        c.text(t, (cx - nw / 2.0).round(), y + nh / 2.0 + 1.0, &self.full_name, &ns, raised);
-        crate::desktop::text(c, t, (cx - nw / 2.0).round(), y, &self.full_name, &ns, Rgba(1.0, 1.0, 1.0, 1.0), false, None);
-        y += nh + 14.0;
+        let l = lk();
+        let u = crate::locklook::who(t, l, w, h);
+        crate::locklook::person(c, t, l, &u, self.face.as_ref(), &self.full_name);
         // password capsule (shakes on a wrong password)
-        let (bx, by, bw, bh) = ((cx - FIELD_W / 2.0 + dx).round(), y.round(), FIELD_W, FIELD_H);
-        let rr = bh / 2.0;
-        // frosted glass: the blurred wallpaper inside the capsule (also while the screen behind is still sharp),
-        // a darker tint so white text reads on a light photo, a hairline and a top highlight
-        if let (Some(f), Some(p)) = (frost, crate::gfx::rrect_path(bx, by, bw, bh, rr)) {
-            let mut paint = tiny_skia::Paint::default();
-            paint.anti_alias = true;
-            paint.shader = tiny_skia::Pattern::new(f.as_ref(), tiny_skia::SpreadMode::Pad, tiny_skia::FilterQuality::Nearest, 1.0, Transform::identity());
-            c.pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, Transform::identity(), None);
-        }
-        crate::desktop::rect(c, bx, by, bw, bh, rr, Rgba(0.0, 0.0, 0.0, 0.10));
-        crate::desktop::rect(c, bx, by, bw, bh, rr, Rgba(1.0, 1.0, 1.0, 0.16));
-        crate::desktop::border(c, bx, by, bw, bh, rr, 1.0, Rgba(1.0, 1.0, 1.0, 0.30));
-        crate::desktop::rect(c, bx + rr, by + 1.0, bw - 2.0 * rr, 1.0, 0.0, Rgba(1.0, 1.0, 1.0, 0.26));
+        let (bx, by, bw, bh) = ((u.field.0 + dx).round(), u.field.1.round(), l.field_w, FIELD_H);
+        crate::locklook::field(c, l, bx, by, frost);
+        let ink = |a: f32| crate::locklook::field_ink(l, a);
         let n = if self.busy { self.pending_len } else { self.pw.chars() };
         let fx = bx + 16.0;
         // the text runs up to the eye (or the arrow when the field is empty)
@@ -848,9 +734,7 @@ impl L {
         let mid = by + bh / 2.0;
         let mut caret_x = fx;
         if n == 0 {
-            let ps = Style::ui(14.0, 450.0);
-            let ph = crate::desktop::line_h(t, &ps);
-            crate::desktop::text(c, t, fx, by + (bh - ph) / 2.0, "Wpisz hasło", &ps, Rgba(1.0, 1.0, 1.0, 0.68), false, None);
+            crate::locklook::placeholder(c, t, l, bx, by);
         } else {
             // the eye shows the text itself (drawn a character at a time: Text's shape cache keys on the whole
             // string and would keep the password); the dots otherwise, and while it is being checked
@@ -871,40 +755,39 @@ impl L {
                 crate::desktop::rect(c, fx - 2.0, mid - 11.0, sw, 22.0, 5.0, Rgba(0.30, 0.56, 1.0, 0.55));
             }
             if plain {
-                secret_text(c, t, fx - off, mid, fx, avail, &self.pw.s, &st, Rgba(1.0, 1.0, 1.0, 1.0));
+                secret_text(c, t, fx - off, mid, fx, avail, &self.pw.s, &st, ink(1.0));
             } else {
-                crate::edit::clip_text(c, t, fx - off, mid, fx, avail, &"●".repeat(n), &st, Rgba(1.0, 1.0, 1.0, 1.0));
+                crate::edit::clip_text(c, t, fx - off, mid, fx, avail, &"●".repeat(n), &st, ink(1.0));
             }
             caret_x = fx + cw - off + if plain { 1.0 } else { 2.0 };
         }
         // blinking cursor: on / off (a repaint per flip, not a fade at 10 fps that stuttered)
         self.blink_on = blink_phase(self.blink);
         if !self.busy && self.blink_on && !self.pw.all {
-            crate::desktop::rect(c, caret_x.round(), by + 10.0, 1.5, 16.0, 0.0, Rgba(1.0, 1.0, 1.0, 0.9));
+            crate::desktop::rect(c, caret_x.round(), by + 10.0, 1.5, 16.0, 0.0, ink(0.9));
         }
         // the eye: show / hide the password
         if n > 0 && !self.busy {
             let ex = bx + bw - 17.0 - 28.0;
             if self.hover == Hit::Eye {
-                crate::desktop::circle(c, ex, mid, 12.0, Rgba(1.0, 1.0, 1.0, 0.18));
+                crate::desktop::circle(c, ex, mid, 12.0, ink(0.18));
             }
-            glyph(c, t, ex, mid, if self.show { 0xecf0 } else { 0xea9a }, 16.0, Rgba(1.0, 1.0, 1.0, 0.86));
+            glyph(c, t, ex, mid, if self.show { 0xecf0 } else { 0xea9a }, 16.0, ink(0.86));
         }
         // arrow / spinner on the right
         let (gx, gy) = (bx + bw - 5.0 - 12.0, by + bh / 2.0);
         let go = self.go.value();
         if go > 0.0 {
-            crate::desktop::circle(c, gx, gy, 12.0, Rgba(1.0, 1.0, 1.0, (if self.hover == Hit::Go { 0.34 } else { 0.24 }) * go));
-            glyph(c, t, gx, gy, 0xea1f, 15.0, Rgba(1.0, 1.0, 1.0, go));
+            crate::desktop::circle(c, gx, gy, 12.0, ink((if self.hover == Hit::Go { 0.34 } else { 0.24 }) * go));
+            glyph(c, t, gx, gy, 0xea1f, 15.0, ink(go));
         }
         if self.busy {
             // loader glyph turning once per 900 ms
             let ang = (self.spin.elapsed().as_millis() % 900) as f32 / 900.0 * 360.0;
             let mut l = Canvas::new(40, 40);
-            glyph(&mut l, t, 20.0, 20.0, 0xf226, 17.0, Rgba(1.0, 1.0, 1.0, 0.85));
+            glyph(&mut l, t, 20.0, 20.0, 0xf226, 17.0, ink(0.85));
             c.pm.draw_pixmap(0, 0, l.pm.as_ref(), &PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() }, Transform::from_translate(gx, gy).pre_rotate(ang).pre_translate(-20.0, -20.0), None);
         }
-        y += bh + 12.0;
         // hint / message
         let msg = if !self.message.is_empty() {
             self.message.clone()
@@ -916,19 +799,16 @@ impl L {
             "Naciśnij Enter, aby odblokować".into()
         };
         let ho = self.hint.value();
-        if ho > 0.0 {
-            let mw = t.width(&msg, &hs);
-            c.text(t, (cx - mw / 2.0).round(), y + hh / 2.0 + 1.0, &msg, &hs, raised.alpha(0.18 * ho));
-            crate::desktop::text(c, t, (cx - mw / 2.0).round(), y, &msg, &hs, Rgba(1.0, 1.0, 1.0, ho), false, None);
+        // the usual line can be off; what went wrong and Caps Lock are always said
+        if ho > 0.0 && (l.hint || !self.message.is_empty() || self.mods.caps_lock) {
+            crate::locklook::hint(c, t, &u, &msg, ho);
         }
     }
 
     // the field's box (no shake) on a monitor w x h: the same sums as who()
     fn field_box(&mut self, w: f32, h: f32) -> (f32, f32) {
-        let t = &mut self.text;
-        let hh = crate::desktop::line_h(t, &Style::ui(13.0, 500.0));
-        let by = (h - (h * 0.09).round() - (FIELD_H + 12.0 + hh)).round();
-        ((w / 2.0 - FIELD_W / 2.0).round(), by)
+        let u = crate::locklook::who(&mut self.text, lk(), w, h);
+        (u.field.0.round(), u.field.1.round())
     }
     fn menu_box(w: f32, h: f32, n: usize) -> (f32, f32, f32, f32) {
         let mh = n as f32 * ITEM_H + 12.0;
@@ -943,12 +823,12 @@ impl L {
             }
         }
         let (pcx, pcy) = (w - PB_M - PB_R, h - PB_M - PB_R);
-        if (x - pcx).hypot(y - pcy) <= PB_R + 2.0 {
+        if (lk().power || self.menu) && (x - pcx).hypot(y - pcy) <= PB_R + 2.0 {
             return Hit::Power;
         }
         let (bx, by) = self.field_box(w, h);
         if y >= by - 4.0 && y <= by + FIELD_H + 4.0 && !self.busy && !self.pw.is_empty() {
-            let gx = bx + FIELD_W - 17.0;
+            let gx = bx + lk().field_w - 17.0;
             if (x - gx).abs() < 14.0 {
                 return Hit::Go;
             }
@@ -962,10 +842,11 @@ impl L {
     fn chrome(&mut self, c: &mut Canvas, w: f32, h: f32) {
         let aw = self.awake.value().clamp(0.0, 1.0);
         let t = &mut self.text;
-        let (pcx, pcy) = (w - PB_M - PB_R, h - PB_M - PB_R);
         let on = self.hover == Hit::Power || self.menu;
-        crate::desktop::circle(c, pcx, pcy, PB_R, Rgba(1.0, 1.0, 1.0, if on { 0.30 } else { 0.10 + 0.08 * aw }));
-        glyph(c, t, pcx, pcy, 0xeb0d, 19.0, Rgba(1.0, 1.0, 1.0, 0.75 + 0.25 * aw));
+        // hidden, the menu still opens with Ctrl+Shift+P
+        if lk().power || self.menu {
+            crate::locklook::power_button(c, t, w, h, if on { 0.30 } else { 0.10 + 0.08 * aw }, 0.75 + 0.25 * aw);
+        }
         if !self.menu {
             return;
         }
@@ -1134,6 +1015,48 @@ pub fn pam_check() -> i32 {
     }
 }
 
+// full name from GECOS (or the one given), word case normalised
+pub fn name_of(user: &str, given: &str) -> String {
+    let u = std::ffi::CString::new(user).unwrap_or_default();
+    let pw = unsafe { libc::getpwnam(u.as_ptr()) };
+    let g = if pw.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr((*pw).pw_gecos).to_string_lossy().split(',').next().unwrap_or("").trim().to_string() } };
+    let g = if !given.is_empty() { given.to_string() } else if g.is_empty() { user.to_string() } else { g };
+    g.split(' ').map(|s| { let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()).unwrap_or_default() }).collect::<Vec<_>>().join(" ")
+}
+// the user's picture: `own` first, then ~/.face and the accounts service's
+pub fn face_of(user: &str, own: Option<String>) -> Option<Pixmap> {
+    let f = own.into_iter().chain([format!("{}/.face", home()), format!("{}/.face.icon", home()), format!("/var/lib/AccountsService/icons/{user}")]).find(|f| std::fs::metadata(f).map(|m| m.len() > 0).unwrap_or(false))?;
+    // twice the size it is drawn at
+    let max = if lk().avatar_size > 72.0 { 320 } else { 144 };
+    let im = image::ImageReader::open(&f).ok()?.with_guessed_format().ok()?.decode().ok()?.thumbnail(max, max).to_rgba8();
+    let (w, h) = im.dimensions();
+    let mut data = im.into_raw();
+    for p in data.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        for c in 0..3 {
+            p[c] = (p[c] as u32 * a / 255) as u8;
+        }
+    }
+    Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(w, h)?)
+}
+// `mist-ui --lock-png file [WxH] [asleep]`: the whole screen with an empty field, for checks
+pub fn png(args: &[String]) {
+    let (w, h) = args.get(1).and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1920, 1080));
+    let awake = args.get(2).map(|s| s.as_str()) != Some("asleep");
+    let l = lk();
+    let mut p = photo(&own_photo(), w, h);
+    crate::locklook::tone(&mut p, l);
+    if l.blur == Blur::Always || l.blur == Blur::Wake && awake {
+        p = frosted(&p, l.blur_r);
+    }
+    let mut c = Canvas::new(w, h);
+    c.pm = p;
+    crate::locklook::shade(&mut c, l);
+    let user = std::env::var("USER").unwrap_or_default();
+    crate::locklook::front(&mut c, &mut Text::new(), l, face_of(&user, None).as_ref(), &name_of(&user, ""), awake);
+    c.pm.save_png(args.first().map(|s| s.as_str()).unwrap_or("lock.png")).expect("png");
+}
+
 pub fn run(args: &[String]) -> i32 {
     if args.first().map(|a| a == "pam-check").unwrap_or(false) {
         return pam_check();
@@ -1172,28 +1095,9 @@ pub fn run(args: &[String]) -> i32 {
     let pool = SlotPool::new(1920 * 1080 * 4, &shm).expect("pool");
     let gs = |k: &str| greeter_cfg.as_ref().and_then(|(_, v)| v[k].as_str()).unwrap_or("").to_string();
     let user = if greeter_cfg.is_some() { gs("user") } else { std::env::var("USER").unwrap_or_default() };
-    // full name from GECOS, word case normalised
-    let full_name = {
-        let u = std::ffi::CString::new(user.clone()).unwrap_or_default();
-        let pw = unsafe { libc::getpwnam(u.as_ptr()) };
-        let g = if pw.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr((*pw).pw_gecos).to_string_lossy().split(',').next().unwrap_or("").trim().to_string() } };
-        let g = if !gs("name").is_empty() { gs("name") } else if g.is_empty() { user.clone() } else { g };
-        g.split(' ').map(|s| { let mut c = s.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()).unwrap_or_default() }).collect::<Vec<_>>().join(" ")
-    };
+    let full_name = name_of(&user, &gs("name"));
     // ~/.face when there is one, else the initials
-    let avatar = greeter_cfg.as_ref().map(|(p, _)| rel(p, &gs("avatar"))).filter(|a| !a.is_empty());
-    let face = avatar.into_iter().chain([format!("{}/.face", home()), format!("{}/.face.icon", home()), format!("/var/lib/AccountsService/icons/{user}")]).find(|f| std::fs::metadata(f).map(|m| m.len() > 0).unwrap_or(false)).and_then(|f| {
-        let im = image::ImageReader::open(&f).ok()?.with_guessed_format().ok()?.decode().ok()?.thumbnail(144, 144).to_rgba8();
-        let (w, h) = im.dimensions();
-        let mut data = im.into_raw();
-        for p in data.chunks_exact_mut(4) {
-            let a = p[3] as u32;
-            for c in 0..3 {
-                p[c] = (p[c] as u32 * a / 255) as u8;
-            }
-        }
-        Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(w, h)?)
-    });
+    let face = face_of(&user, greeter_cfg.as_ref().map(|(p, _)| rel(p, &gs("avatar"))).filter(|a| !a.is_empty()));
     let mut ev: calloop::EventLoop<L> = calloop::EventLoop::try_new().unwrap();
     let lh = ev.handle();
     calloop_wayland_source::WaylandSource::new(conn.clone(), queue).insert(lh.clone()).unwrap();
@@ -1244,7 +1148,7 @@ pub fn run(args: &[String]) -> i32 {
         pending_len: 0,
         wall: match &greeter_cfg {
             Some((p, _)) => rel(p, &gs("wallpaper")),
-            None => photo_path(),
+            None => own_photo(),
         },
         greeter: greeter_cfg.as_ref().map(|(_, v)| {
             let list = |k: &str| v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -1331,7 +1235,8 @@ pub fn run(args: &[String]) -> i32 {
         // the cursor flips (field only), the minute turns (all); drawn after dispatch (draw_dirty)
         if l.awake.running() {
             l.dirty_all();
-        } else if anim || blink_phase(l.blink) != l.blink_on {
+        } else if anim || blink_phase(l.blink) != l.blink_on && !(lk().who_wake && l.awake.target() < 0.5) {
+            // (a field that waits for a key has no cursor to flip)
             l.dirty_field();
         }
         if l.surfs.iter().any(|s| s.clock.as_ref().map(|c| c.0 != crate::data::now() / 60).unwrap_or(false)) {

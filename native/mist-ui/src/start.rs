@@ -508,6 +508,11 @@ fn ambient(pm: &tiny_skia::Pixmap) -> Rgba {
     }
 }
 
+// One tile per app name. Mist's own apps always stay: GNOME's "Calculator" is another app, not a second copy of ours.
+fn first_of_name(names: &mut std::collections::HashSet<String>, e: &crate::apps::Entry) -> bool {
+    e.id.starts_with("mist-") || names.insert(norm(&e.name))
+}
+
 impl Start {
     pub fn new(ph: Phone) -> Start {
         let usage = std::fs::read_to_string(usage_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
@@ -612,7 +617,8 @@ impl Start {
     fn all_apps(apps: &crate::apps::Apps) -> Vec<usize> {
         let mut v: Vec<usize> = (0..apps.entries.len()).filter(|&i| !apps.entries[i].no_display && !apps.entries[i].exec.is_empty()).collect();
         v.sort_by_key(|&i| norm(&apps.entries[i].name));
-        v.dedup_by_key(|i| norm(&apps.entries[*i].name));
+        let mut names = std::collections::HashSet::new();
+        v.retain(|&i| first_of_name(&mut names, &apps.entries[i]));
         v
     }
     // recent files: newest first, one per file "family" (a.7z, a(1).7z, a (2).7z count as one)
@@ -707,7 +713,7 @@ impl Start {
         scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         // one row per name (two .desktop files for one app, e.g. Discord from the repo and a flatpak)
         let mut names = std::collections::HashSet::new();
-        scored.retain(|(_, i)| names.insert(norm(&apps.entries[*i].name)));
+        scored.retain(|(_, i)| first_of_name(&mut names, &apps.entries[*i]));
         for (_, i) in scored.into_iter().take(6) {
             let a = &apps.entries[i];
             let sub = if !a.generic.is_empty() { a.generic.clone() } else if !a.comment.is_empty() { a.comment.clone() } else { "Aplikacja".into() };
@@ -2532,5 +2538,21 @@ mod pin_tests {
         s.pins = Some(ids);
         let all = s.pins.as_ref().unwrap().iter().filter_map(|id| s.entry_of(id, &apps)).collect::<std::collections::HashSet<_>>().len();
         assert_eq!(s.tab_apps(&apps).len(), all.min(FAVS));
+    }
+}
+
+#[cfg(test)]
+mod same_name_tests {
+    use super::*;
+
+    #[test]
+    fn mist_app_survives_a_foreign_app_of_the_same_name() {
+        let e = |id: &str, name: &str| crate::apps::Entry { id: id.into(), name: name.into(), icon: "".into(), wm_class: "".into(), exec: "x".into(), generic: "".into(), comment: "".into(), keywords: "".into(), no_display: false, terminal: false };
+        for order in [["org.gnome.Calculator", "mist-calculator"], ["mist-calculator", "org.gnome.Calculator"]] {
+            let mut entries: Vec<_> = order.iter().map(|id| e(id, "Calculator")).collect();
+            entries.extend([e("discord", "Discord"), e("com.discordapp.Discord", "Discord")]);
+            let apps = crate::apps::Apps { entries, lang: "en" };
+            assert_eq!(Start::all_apps(&apps), vec![0, 1, 2]);
+        }
     }
 }

@@ -9,6 +9,8 @@ use std::process::Command;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 pub enum Req {
+    // a wallpaper for a preview (its path), decoded away from the window
+    Photo(String),
     Snd,
     Bt,
     Net,
@@ -41,9 +43,13 @@ pub enum Req {
     Geo(String),
     // record a shortcut for this bind ((keys, action) as binds() lists it; None: a new `exec` of the command)
     GrabKey(Option<(String, String)>, String),
+    // a picture for the lock screen: chosen from the disk, or a live scene's still in this size (lockui.rs)
+    LockPick,
+    LockScene(String, i32, i32),
 }
 
 pub enum Res {
+    Photo(String, Option<tiny_skia::Pixmap>),
     Snd(Snd),
     Bt(Bt),
     Net(Net, Vec<Wifi>),
@@ -64,6 +70,8 @@ pub enum Res {
     Geo(String, Vec<Value>),
     // the recorded combination ("cancel" / "timeout" / "" when there is no mist-comp) for that GrabKey
     KeyGrab(Option<(String, String)>, String, String),
+    // the picture made for the lock screen, or what went wrong ("" when nothing was chosen)
+    LockImg(Result<String, String>),
 }
 
 // Mist itself against its latest GitHub release (asked only while Settings is open, cached 12 h)
@@ -372,6 +380,29 @@ fn worker(rx: Receiver<Req>, out: Out) {
                         let _ = out(Box::new(Res::Geo(q, v)));
                     });
                     ""
+                }
+                Req::Photo(p) => {
+                    let out = out.clone();
+                    let _ = std::thread::Builder::new().name("photo".into()).spawn(move || {
+                        let v = crate::img::decode_file(&p, super::deskui::PHOTO);
+                        let _ = out(Box::new(Res::Photo(p, v)));
+                    });
+                    continue;
+                }
+                r @ (Req::LockPick | Req::LockScene(..)) => {
+                    // its own thread: the dialog stays open as long as the user likes
+                    let out = out.clone();
+                    let _ = std::thread::Builder::new().name("lockimg".into()).spawn(move || {
+                        let v = match r {
+                            Req::LockScene(id, w, h) => super::lockui::scene_still(&id, w, h),
+                            _ => match crate::files::portal::pick_image(&crate::i18n::tr("Zdjęcie na ekran blokady")) {
+                                Some(p) => super::lockui::import(&p, &super::lockui::own_dir()),
+                                None => Err(String::new()),
+                            },
+                        };
+                        let _ = out(Box::new(Res::LockImg(v)));
+                    });
+                    continue;
                 }
                 Req::GrabKey(target, cmd) => {
                     // the compositor answers when a combination is pressed (or after 10 s)
@@ -696,6 +727,10 @@ pub fn bin() -> String {
 }
 // a command for the running shell: `mist-ui-bin msg <target> <func> [args]`
 pub fn shell_msg(args: &[&str]) {
+    // a test does not talk to the running shell
+    if cfg!(test) {
+        return;
+    }
     let b = bin();
     let mut v: Vec<&str> = vec![&b, "msg"];
     v.extend_from_slice(args);

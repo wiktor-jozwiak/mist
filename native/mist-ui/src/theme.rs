@@ -296,7 +296,9 @@ fn read_contrast() -> bool {
 }
 
 // a text colour as drawn: in high contrast 2.5x its opacity (T3 0.3 -> 0.75, T2 -> 1), fades still fade
+// (and dark on a light desktop card, desklook::ink)
 pub fn text_colour(c: Rgba) -> Rgba {
+    let c = crate::desklook::ink(c);
     if high_contrast() {
         Rgba(c.0, c.1, c.2, (c.3 * 2.5).min(1.0))
     } else {

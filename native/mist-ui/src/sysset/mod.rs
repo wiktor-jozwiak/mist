@@ -1,11 +1,14 @@
-// Mist Settings (`mist-ui-bin settings [page]`, Super+O): the system settings in one window, laid out like
-// Windows 11 Settings (sidebar of categories, a page of cards per category, sub pages with a breadcrumb,
-// search over every row) in Mist's look (glass sidebar, coloured category tiles, dark translucent window).
+// Mist Settings (`mist-ui-bin settings [page]`, Super+O): the system settings in one window: a sidebar with
+// every page, in groups (no pages of links in between), a page of cards each, and a search over every row that
+// opens the page at that row. Mist's look: glass sidebar, coloured page tiles, dark translucent window.
 // An appwin app like Mist Files: CPU drawn into wl_shm, no GPU context, single instance (a second launch
 // hands its page to the running one). Nothing is polled while idle: data is read when a page opens or the
 // window gets focus, after each change, and every 2 s only while a Bluetooth scan runs.
 pub(crate) mod backend;
+mod deskui;
+mod lockui;
 pub(crate) mod pages;
+mod art;
 mod paint;
 
 use crate::appwin::{self, Cmd, Cx, Ev, Logic, WinId, LEFT};
@@ -20,7 +23,8 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 pub const W0: u32 = 1120;
-pub const H0: u32 = 760;
+// tall enough for the whole sidebar (it scrolls in a lower window)
+pub const H0: u32 = 820;
 
 // Parse pins locally, including incomplete numeric input while typing.
 fn pin_result(q: &str) -> Option<Value> {
@@ -49,10 +53,17 @@ pub enum Fid {
     Tz,
     Place,
     Keys,
+    // the installed apps' filter
+    Apps,
     // the command of a new shortcut
     BindCmd,
     // a workspace's name (0 = workspace 1)
     WsName(u8),
+    // the desktop's own colour as #rrggbb, the name of a saved arrangement
+    Hex,
+    SetName,
+    // the lock screen's own line under the clock
+    LockNote,
 }
 
 // the sliders
@@ -61,13 +72,23 @@ pub enum Sl {
     Sink,
     Source,
     App(usize),
+    // a number of widgets.json: card ("desk": all of them), key
+    Cfg(&'static str, &'static str),
+    // the own colour being mixed: hue, saturation, lightness
+    Hsl(u8),
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Hit {
     A(Act),
     Slider(Sl, f32, f32),
+    // the clock or a card in the desktop's preview: dragged, or clicked for its settings
+    Thing(String),
     Field(Fid),
+    // a drop-down list's button (which list: see Settings::menu)
+    Pick(String),
+    // anywhere outside the open list: closes it
+    MenuOut,
     Light(u8),
     Drag,
     Content,
@@ -145,6 +166,23 @@ pub struct Settings {
     pub wifi_pwd: LineEdit,
     pub tz_q: LineEdit,
     pub keys_q: LineEdit,
+    pub apps_q: LineEdit,
+    // the search result the arrow keys are on
+    pub search_sel: usize,
+    // the data only other pages ask for was asked for the search
+    search_read: bool,
+    // the open drop-down list, its entries and button as last painted, the entry the arrow keys are on
+    pub menu: Option<String>,
+    pub menu_items: Vec<(String, bool, Act)>,
+    pub menu_at: (f32, f32, f32, f32),
+    pub menu_sel: Option<usize>,
+    // a row to show: its title, until when it is lit, whether the page was scrolled to it; its middle's y as painted
+    pub focus_row: Option<(String, Instant, bool)>,
+    pub focus_y: Option<f32>,
+    // the sidebar in a low window: scrolled by, at most; bring the current page into view on the next paint
+    pub side_scroll: f32,
+    pub side_max: f32,
+    pub side_follow: bool,
     pub bind_cmd: LineEdit,
     // workspace names 1-6 (settings.json "workspace_names")
     pub ws_names: Vec<LineEdit>,
@@ -155,10 +193,32 @@ pub struct Settings {
     geo_at: Option<Instant>,
     // widgets.json (the desktop and its widgets)
     pub cfg: crate::desktop::Cfg,
+    // when a dragged change of it is written, and what it was before the last changes (Ctrl+Z) and after undoing
+    pub cfg_at: Option<Instant>,
+    pub undo: Vec<Value>,
+    pub redo: Vec<Value>,
+    // the desktop's pages (deskui.rs): the preview's pictures, its place and scale, what is held in it
+    pub dv: deskui::View,
+    pub pv: (f32, f32, f32),
+    pub held: Option<deskui::Held>,
+    // the lock screen's preview shows it with somebody there; its own line as typed
+    pub lock_awake: bool,
+    pub lock_note: LineEdit,
+    // the setting whose own colour is being mixed, the colour, its field
+    pub hex_for: Option<(&'static str, &'static str)>,
+    pub hsl: [f32; 3],
+    pub hex: LineEdit,
+    pub set_name: LineEdit,
+    // the saved arrangement asked about before it is deleted
+    pub set_ask: Option<String>,
+    // the content's width, and the height of what stands still over it, as last painted
+    pub cw: f32,
+    pub pin: f32,
     pub wifi_ask: Option<String>,
     pub text: crate::text::Text,
     pub icons: crate::apps::Icons,
     pub imgs: crate::img::Images,
+    pub art: art::Art,
     pub thumbs: std::collections::HashMap<String, Option<std::rc::Rc<tiny_skia::Pixmap>>>,
     pub presets: Vec<Value>,
     pub apps: Vec<(String, String, String, String)>,
@@ -192,16 +252,44 @@ impl Settings {
             wifi_pwd: LineEdit::default(),
             tz_q: LineEdit::default(),
             keys_q: LineEdit::default(),
+            apps_q: LineEdit::default(),
+            search_sel: 0,
+            search_read: false,
+            menu: None,
+            menu_items: Vec::new(),
+            menu_at: (0.0, 0.0, 0.0, 0.0),
+            menu_sel: None,
+            focus_row: None,
+            focus_y: None,
+            side_scroll: 0.0,
+            side_max: 0.0,
+            side_follow: true,
             bind_cmd: LineEdit::default(),
             ws_names: (1..=6).map(|i| LineEdit::new(backend::read_json("settings.json")["workspace_names"][i.to_string()].as_str().unwrap_or(""))).collect(),
             grabbing: None,
             place_q: LineEdit::default(),
             geo_at: None,
             cfg: crate::desktop::Cfg::load(),
+            cfg_at: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            dv: Default::default(),
+            pv: (0.0, 0.0, 1.0),
+            held: None,
+            lock_awake: false,
+            lock_note: LineEdit::default(),
+            hex_for: None,
+            hsl: [0.0; 3],
+            hex: LineEdit::default(),
+            set_name: LineEdit::default(),
+            set_ask: None,
+            cw: 772.0,
+            pin: 0.0,
             wifi_ask: None,
             text: crate::text::Text::new(),
             icons: crate::apps::Icons::new(),
             imgs: crate::img::Images::new(),
+            art: Default::default(),
             thumbs: Default::default(),
             presets: crate::presets::load(),
             apps: Vec::new(),
@@ -219,6 +307,7 @@ impl Settings {
 
     // the small local state: config files, the user, the disks (all quick reads)
     fn read_local(&mut self) {
+        self.write_waiting();
         self.cfg = crate::desktop::Cfg::load();
         let d = &mut self.d;
         let st = backend::read_json("settings.json");
@@ -280,6 +369,9 @@ impl Settings {
         self.apps = v;
     }
 
+    fn has_worker(&self) -> bool {
+        self.req.is_some()
+    }
     fn send(&self, r: Req) {
         if let Some(t) = &self.req {
             let _ = t.send(r);
@@ -300,9 +392,9 @@ impl Settings {
                     reqs.push(Req::Updates);
                 }
             }
-            System | Display => reqs.push(Req::Mons),
+            Display => reqs.push(Req::Mons),
             Sound => reqs.push(Req::Snd),
-            Devices | Bluetooth => reqs.push(Req::Bt),
+            Bluetooth => reqs.push(Req::Bt),
             Network => reqs.extend([Req::Net, Req::Vpn]),
             About => {
                 reqs.push(Req::Info);
@@ -310,7 +402,7 @@ impl Settings {
                     reqs.push(Req::MistVer(false));
                 }
             }
-            Defaults => reqs.push(Req::Mime),
+            Apps => reqs.push(Req::Mime),
             Time => reqs.extend([Req::Time, Req::Tzs]),
             Power => reqs.push(Req::Profile),
             Storage => self.d.drives = crate::files::fs::drives(),
@@ -323,11 +415,21 @@ impl Settings {
                     reqs.push(Req::Updates)
                 }
             }
+            DeskSets => self.read_sets(),
+            LockScreen => {
+                let s = self.cfg.s("lock", "note");
+                self.lock_note.set(&s);
+            }
             _ => {}
         }
-        if !matches!(p, Wallpaper | Desktop) && !self.thumbs.is_empty() {
-            // ~110 kB per decoded thumbnail: only while the page shows them
+        if deskui::has_pin(p) && self.d.mons.is_empty() {
+            // the preview has the monitor's shape
+            reqs.push(Req::Mons);
+        }
+        if p != Wallpaper && !deskui::has_pin(p) && !self.thumbs.is_empty() {
+            // ~110 kB per decoded thumbnail, the preview's cards and data: only while the page shows them
             self.thumbs.clear();
+            self.dv.clear();
             unsafe { libc::malloc_trim(0) };
         }
         for r in reqs {
@@ -343,13 +445,39 @@ impl Settings {
         }
         self.page = p;
         self.scroll = 0.0;
+        self.side_follow = true;
+        self.menu = None;
+        self.focus_row = None;
         self.wifi_ask = None;
         if self.field != Some(Fid::Search) {
             self.field = None;
         }
         self.search.set("");
         self.field = None;
+        self.held = None;
+        self.hex_for = None;
+        self.set_ask = None;
         self.enter(p);
+        self.redraw(cx);
+    }
+    pub fn can_back(&self) -> bool {
+        !self.back.is_empty() || self.page.parent().is_some()
+    }
+    // the search looks through every page's rows: what only an opened page reads is asked once, on the first key
+    fn search_data(&mut self) {
+        self.scroll = 0.0;
+        self.search_sel = 0;
+        if !self.search_read {
+            self.search_read = true;
+            for r in [Req::Mons, Req::Snd, Req::Mime, Req::Time, Req::Profile] {
+                self.send(r);
+            }
+        }
+    }
+    fn open_menu(&mut self, key: Option<String>, cx: &mut Cx) {
+        self.menu = key;
+        self.menu_sel = None;
+        self.menu_items.clear();
         self.redraw(cx);
     }
     fn redraw(&self, cx: &mut Cx) {
@@ -368,6 +496,11 @@ impl Settings {
 
     fn set_slider(&mut self, s: Sl, v: f32) {
         let v = v.clamp(0.0, 1.0);
+        match s {
+            Sl::Cfg(card, key) => return self.set_num(card, key, v),
+            Sl::Hsl(i) => return self.set_hsl(i, v),
+            _ => {}
+        }
         let pct = format!("{}%", (v * 100.0).round() as i32);
         let Some(snd) = &mut self.d.snd else { return };
         match s {
@@ -391,6 +524,7 @@ impl Settings {
                     self.send(Req::Run(vec!["pactl".into(), "set-sink-input-volume".into(), ix.to_string(), pct.clone()], "snd"));
                 }
             }
+            Sl::Cfg(..) | Sl::Hsl(_) => {}
         }
     }
 
@@ -398,7 +532,16 @@ impl Settings {
         let run = |v: &[&str], then: &'static str| Req::Run(v.iter().map(|s| s.to_string()).collect(), then);
         match a {
             Act::Nav(p) => return self.go(p, cx),
+            Act::Goto(p, row) => {
+                self.go(p, cx);
+                let until = Instant::now() + Duration::from_millis(1800);
+                self.focus_row = Some((row, until, false));
+                cx.wake_at(until + Duration::from_millis(20));
+                return;
+            }
             Act::Back => {
+                self.side_follow = true;
+                self.focus_row = None;
                 if let Some(p) = self.back.pop() {
                     self.page = p;
                     self.scroll = 0.0;
@@ -473,41 +616,32 @@ impl Settings {
             Act::WallTempo(t) => self.d.wall = backend::patch_json("wallpaper.json", json!({ "tempo": t })),
             Act::Gallery => backend::shell_msg(&["mist", "toggle", "wallpaper"]),
             Act::Desk(card, key, v) => {
+                self.keep_undo();
                 self.cfg.set(card, key, v);
                 self.tell_shell();
             }
             Act::DeskChip(card, key, v) => {
+                self.keep_undo();
                 if let Some(gr) = crate::desktop::groups(card).into_iter().find(|g| g.key == key) {
                     self.cfg.click(card, &gr, &v);
                 }
                 self.tell_shell();
             }
             Act::DeskSlot(i, k) => {
+                self.keep_undo();
                 self.cfg.put_slot(i, k);
                 self.tell_shell();
             }
-            Act::WidgetShow(k, on) => {
-                let n = self.cfg.cards();
-                if on {
-                    // one more place, the widget into the last one
-                    if n < 3 {
-                        self.cfg.set("desk", "cards", json!(n + 1));
-                    }
-                    let n = self.cfg.cards();
-                    if n > 0 {
-                        self.cfg.put_slot(n - 1, k);
-                    }
-                } else {
-                    // out of the shown places, one place less
-                    let mut o = self.cfg.order();
-                    if let Some(p) = o.iter().position(|x| x == k).filter(|p| *p < n) {
-                        let x = o.remove(p);
-                        o.push(x);
-                        self.cfg.set("order", "", json!(o));
-                        self.cfg.set("desk", "cards", json!(n.saturating_sub(1)));
-                    }
-                }
-                self.tell_shell();
+            // the desktop's pages (deskui.rs)
+            a @ (Act::WidgetShow(..) | Act::Look(..) | Act::Custom(..) | Act::OwnLook(..) | Act::LookToAll(_) | Act::LookReset | Act::ClockReset | Act::DeskReset | Act::WidgetReset(_) | Act::Preset(_) | Act::LockPreset(_) | Act::LockReset | Act::LockFromDesk | Act::LockExtra(_) | Act::LockAwake(_) | Act::LockForget | Act::Width(..) | Act::Arrange(_) | Act::Tidy | Act::Undo | Act::Redo | Act::SetSave | Act::SetLoad(_) | Act::SetAsk(_) | Act::SetDelete(_)) => self.desk_act(a, cx),
+            Act::LockPick => {
+                self.send(Req::LockPick);
+                self.say("Wybierz zdjęcie w oknie plików", cx);
+            }
+            Act::LockScene(id) => {
+                let (w, h) = self.d.mons.iter().map(|m| (m.w, m.h)).max_by_key(|m| m.0 * m.1).unwrap_or((1920, 1080));
+                self.send(Req::LockScene(id, w as i32, h as i32));
+                self.say("Przygotowuję kadr sceny…", cx);
             }
             Act::Place(i) => {
                 if let Some(v) = self.d.found.get(i).cloned() {
@@ -736,6 +870,18 @@ impl Settings {
         self.redraw(cx);
     }
 
+    // the drop-down lists on screen, top to bottom
+    fn picks(&self) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        for h in &self.hits {
+            if let Hit::Pick(k) = &h.4 {
+                if !v.contains(k) {
+                    v.push(k.clone());
+                }
+            }
+        }
+        v
+    }
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
         self.hits.iter().rev().find(|h| x >= h.0 && y >= h.1 && x < h.0 + h.2 && y < h.1 + h.3).map(|h| h.4.clone())
     }
@@ -745,21 +891,45 @@ impl Settings {
             Fid::WifiPwd => &mut self.wifi_pwd,
             Fid::Tz => &mut self.tz_q,
             Fid::Keys => &mut self.keys_q,
+            Fid::Apps => &mut self.apps_q,
             Fid::BindCmd => &mut self.bind_cmd,
             Fid::Place => &mut self.place_q,
             Fid::WsName(i) => &mut self.ws_names[i as usize],
+            Fid::Hex => &mut self.hex,
+            Fid::SetName => &mut self.set_name,
+            Fid::LockNote => &mut self.lock_note,
         }
     }
 
     fn key(&mut self, k: Keysym, utf8: Option<String>, cx: &mut Cx) {
         let m = cx.mods;
         if m.ctrl && (k == Keysym::w || k == Keysym::q) {
+            self.write_waiting();
             if let Some(id) = self.win {
                 cx.cmds.push(Cmd::Close(id));
             }
             self.win = None;
             cx.cmds.push(Cmd::Exit);
             return;
+        }
+        // an open list takes the keys
+        if self.menu.is_some() {
+            let n = self.menu_items.len();
+            let at = self.menu_sel.or_else(|| self.menu_items.iter().position(|i| i.1)).unwrap_or(0);
+            match k {
+                Keysym::Up => self.menu_sel = Some(at.saturating_sub(1)),
+                Keysym::Down => self.menu_sel = Some((at + 1).min(n.saturating_sub(1))),
+                Keysym::Return | Keysym::KP_Enter => {
+                    let a = self.menu_items.get(at).map(|i| i.2.clone());
+                    self.open_menu(None, cx);
+                    if let Some(a) = a {
+                        self.act(a, cx);
+                    }
+                }
+                Keysym::Escape => self.open_menu(None, cx),
+                _ => {}
+            }
+            return self.redraw(cx);
         }
         if m.ctrl && k == Keysym::f {
             self.field = Some(Fid::Search);
@@ -768,6 +938,18 @@ impl Settings {
         }
         if m.alt && k == Keysym::Left {
             return self.act(Act::Back, cx);
+        }
+        // undo and redo on the desktop's pages (a text field has none of its own)
+        if m.ctrl && self.field.is_none() && deskui::has_pin(self.page) {
+            let z = matches!(k, Keysym::z | Keysym::Z);
+            if z || matches!(k, Keysym::y | Keysym::Y) {
+                return self.act(if z && !m.shift { Act::Undo } else { Act::Redo }, cx);
+            }
+        }
+        if self.field == Some(Fid::Search) && matches!(k, Keysym::Up | Keysym::Down) {
+            let n = paint::search_hits(self).len();
+            self.search_sel = if k == Keysym::Up { self.search_sel.saturating_sub(1) } else { (self.search_sel + 1).min(n.saturating_sub(1)) };
+            return self.redraw(cx);
         }
         if let Some(f) = self.field {
             let r = self.edit_of(f).key(k, utf8.as_deref(), m.ctrl, m.shift);
@@ -783,18 +965,32 @@ impl Settings {
                         self.field = None;
                     }
                     Fid::Tz => {
-                        let q = self.tz_q.text.to_lowercase();
-                        if let Some(z) = self.d.tzs.iter().find(|z| z.to_lowercase().contains(&q)).cloned() {
+                        let q = crate::files::smart::fold(self.tz_q.text.trim()).replace(' ', "_");
+                        if let Some(z) = self.d.tzs.iter().find(|z| !q.is_empty() && crate::files::smart::fold(z).contains(&q)).cloned() {
                             return self.act(Act::Tz(z), cx);
                         }
                     }
                     Fid::Search => {
-                        // Enter opens the first result
-                        if let Some(p) = paint::search_hits(self).first().map(|r| r.1) {
-                            return self.go(p, cx);
+                        // Enter opens the chosen result (the first one, unless the arrows moved)
+                        if let Some(h) = paint::search_hits(self).into_iter().nth(self.search_sel) {
+                            return self.act(h.act(), cx);
                         }
                     }
-                    Fid::Keys => self.field = None,
+                    Fid::Keys | Fid::Apps => self.field = None,
+                    Fid::Hex => {
+                        if self.hex_typed(cx) {
+                            self.field = None;
+                        } else {
+                            self.say("Wpisz kolor jako #rrggbb", cx);
+                        }
+                    }
+                    Fid::SetName => return self.act(Act::SetSave, cx),
+                    Fid::LockNote => {
+                        self.field = None;
+                        let s = self.lock_note.text.trim().to_string();
+                        self.act(Act::Look("lock", "note", json!(s)), cx);
+                        self.say("Zapisano", cx);
+                    }
                     Fid::WsName(_) => {
                         self.field = None;
                         let names: serde_json::Map<String, Value> = self.ws_names.iter().enumerate().filter(|(_, e)| !e.text.trim().is_empty()).map(|(i, e)| ((i + 1).to_string(), Value::String(e.text.trim().to_string()))).collect();
@@ -824,7 +1020,10 @@ impl Settings {
                 }
                 EditResult::Used => {
                     if f == Fid::Search {
-                        self.scroll = 0.0;
+                        self.search_data();
+                    }
+                    if f == Fid::Hex {
+                        self.hex_typed(cx);
                     }
                     if f == Fid::Place {
                         self.d.found.clear();
@@ -850,7 +1049,7 @@ impl Settings {
                     self.field = Some(Fid::Search);
                     self.search.set("");
                     self.search.insert(&t);
-                    self.scroll = 0.0;
+                    self.search_data();
                     self.redraw(cx);
                 }
             }
@@ -880,6 +1079,12 @@ impl Settings {
             return;
         }
         let h = self.hit_at(x, y);
+        if self.menu.is_some() {
+            self.open_menu(None, cx);
+            if h == Some(Hit::MenuOut) {
+                return;
+            }
+        }
         // a click elsewhere leaves the field (the Wi‑Fi password stays until Escape / Enter)
         if !matches!(h, Some(Hit::Field(_))) && self.field.is_some() && self.field != Some(Fid::WifiPwd) {
             self.field = None;
@@ -887,6 +1092,7 @@ impl Settings {
         }
         match h {
             Some(Hit::Light(0)) => {
+                self.write_waiting();
                 cx.cmds.push(Cmd::Close(id));
                 self.win = None;
                 cx.cmds.push(Cmd::Exit);
@@ -895,8 +1101,14 @@ impl Settings {
             Some(Hit::Light(_)) => cx.cmds.push(Cmd::Maximize(id)),
             Some(Hit::Drag) => cx.cmds.push(Cmd::Move(id)),
             Some(Hit::A(a)) => self.act(a, cx),
+            Some(Hit::Pick(k)) => self.open_menu(Some(k), cx),
+            Some(Hit::Thing(k)) => self.take(k, x, y),
             Some(Hit::Slider(s, x0, w)) => {
                 self.drag = Some((s, x0, w));
+                if matches!(s, Sl::Cfg(..) | Sl::Hsl(_)) {
+                    self.keep_undo();
+                    self.write_soon(cx);
+                }
                 self.set_slider(s, (x - x0) / w);
                 self.redraw(cx);
             }
@@ -924,15 +1136,22 @@ impl Settings {
                 self.mouse = (x, y);
                 if let Some((s, x0, w)) = self.drag {
                     self.set_slider(s, (x - x0) / w);
+                    if matches!(s, Sl::Cfg(..) | Sl::Hsl(_)) {
+                        self.write_soon(cx);
+                    }
                     return self.redraw(cx);
                 }
                 if self.sb_drag.is_some() {
                     return self.sb_to(y, cx);
                 }
+                if self.held.is_some() {
+                    return self.drag_to(x, y, cx);
+                }
                 let h = self.hit_at(x, y);
                 if h != self.hover {
                     let c = match &h {
-                        Some(Hit::A(_)) | Some(Hit::Slider(..)) | Some(Hit::Light(_)) | Some(Hit::Scroll(..)) => CursorIcon::Pointer,
+                        Some(Hit::A(_)) | Some(Hit::Pick(_)) | Some(Hit::Slider(..)) | Some(Hit::Light(_)) | Some(Hit::Scroll(..)) => CursorIcon::Pointer,
+                        Some(Hit::Thing(_)) => CursorIcon::Grab,
                         Some(Hit::Field(_)) => CursorIcon::Text,
                         _ => CursorIcon::Default,
                     };
@@ -952,13 +1171,25 @@ impl Settings {
                 if self.sb_drag.take().is_some() {
                     self.redraw(cx);
                 }
-                if self.drag.take().is_some() {
-                    self.send(Req::Snd);
+                self.let_go(cx);
+                match self.drag.take() {
+                    Some((Sl::Cfg(..) | Sl::Hsl(_), ..)) => self.write_waiting(),
+                    Some(_) => self.send(Req::Snd),
+                    None => {}
                 }
             }
             Ev::Scroll(x, _, dy) => {
                 // a wheel notch comes as 15 px: 60 px per notch (like the arrow keys), Mist Files takes 3x
-                if x > paint::SIDE_X + paint::SIDE_W {
+                if self.menu.is_some() {
+                    return;
+                }
+                if x <= paint::SIDE_X + paint::SIDE_W {
+                    let to = (self.side_scroll + dy * 4.0).clamp(0.0, self.side_max);
+                    if to != self.side_scroll {
+                        self.side_scroll = to;
+                        self.redraw(cx);
+                    }
+                } else {
                     self.scroll_by(dy * 4.0, cx);
                 }
             }
@@ -1004,6 +1235,24 @@ impl Settings {
                 d.ntp = ntp;
             }
             Res::Tzs(t) => d.tzs = t,
+            Res::Photo(p, pm) => self.photo_came(p, pm),
+            Res::LockImg(Ok(p)) => {
+                // made anew under the same name: the old picture is not shown for it
+                self.thumbs.retain(|k, _| !k.starts_with(&p));
+                self.dv.pics.retain(|k, _| !k.starts_with("lock"));
+                self.keep_undo();
+                self.put("lock", "bg", json!("photo"));
+                self.put("lock", "bgi", json!(p));
+                self.write_cfg();
+                self.say("Ustawiono tło ekranu blokady", cx);
+                return;
+            }
+            Res::LockImg(Err(e)) => {
+                if !e.is_empty() {
+                    self.say(&e, cx);
+                }
+                return;
+            }
             Res::KeyGrab(t, cmd, k) => {
                 if self.grabbing.as_ref() != Some(&t) {
                     return; // a newer recording took over
@@ -1085,8 +1334,14 @@ impl Logic for Settings {
             self.send(Req::Bt);
         }
     }
-    fn paint(&mut self, _id: WinId, c: &mut crate::gfx::Canvas, _cx: &mut Cx) {
+    fn paint(&mut self, _id: WinId, c: &mut crate::gfx::Canvas, cx: &mut Cx) {
+        self.dv.late = false;
         self.paint_win(c);
+        self.dv.go = false;
+        // the styles' pictures come next; not while something is held, the hand waits for the frames
+        if self.dv.late && self.drag.is_none() && self.held.is_none() {
+            cx.wake_at(Instant::now());
+        }
     }
     fn event(&mut self, id: WinId, ev: Ev, cx: &mut Cx) {
         match ev {
@@ -1107,15 +1362,32 @@ impl Logic for Settings {
         }
     }
     fn close_requested(&mut self, id: WinId, cx: &mut Cx) {
+        self.write_waiting();
         cx.cmds.push(Cmd::Close(id));
         self.win = None;
         cx.cmds.push(Cmd::Exit);
     }
     fn tick(&mut self, cx: &mut Cx) {
         let now = Instant::now();
+        if self.dv.late && self.drag.is_none() && self.held.is_none() {
+            (self.dv.late, self.dv.go) = (false, true);
+            self.redraw(cx);
+        }
         if self.toast.as_ref().is_some_and(|t| t.1 <= now) {
             self.toast = None;
             self.redraw(cx);
+        }
+        if self.focus_row.as_ref().is_some_and(|f| f.1 <= now) {
+            self.focus_row = None;
+            self.redraw(cx);
+        }
+        // a dragged change of the desktop: to the file and the shell, a few times a second
+        if let Some(t) = self.cfg_at {
+            if t <= now {
+                self.write_cfg();
+            } else {
+                cx.wake_at(t);
+            }
         }
         if self.pending.take().is_some() {
             self.send(Req::Mons);
@@ -1141,7 +1413,7 @@ impl Logic for Settings {
         // a Bluetooth scan: new devices every 2 s while the page shows them
         if let Some(t) = self.scan_at {
             if t <= now {
-                if matches!(self.page, Page::Bluetooth | Page::Devices) {
+                if self.page == Page::Bluetooth {
                     self.send(Req::Bt);
                 }
                 self.scan_at = Some(now + Duration::from_secs(2));
@@ -1177,6 +1449,8 @@ fn render_png(args: &[String]) -> i32 {
     let (w, h) = args.get(3).and_then(|s| s.split_once('x')).map(|(a, b)| (a.parse().unwrap_or(W0), b.parse().unwrap_or(H0))).unwrap_or((W0, H0));
     let mut s = Settings::new(page);
     s.load_apps();
+    let note = s.cfg.s("lock", "note");
+    s.lock_note.set(&note);
     // the worker's answers, read here in line
     let (tx, rx) = std::sync::mpsc::channel::<Box<dyn Any + Send>>();
     let tx = std::sync::Mutex::new(tx);
@@ -1208,7 +1482,28 @@ fn render_png(args: &[String]) -> i32 {
             e => backend::MistUp::Fail(e.into()),
         };
     }
+    // row=<title>: as opened from the search; menu=<n>: the page's n-th drop-down list open
+    if let Some(r) = args.iter().find_map(|a| a.strip_prefix("row=")) {
+        s.focus_row = Some((r.into(), Instant::now() + Duration::from_secs(60), false));
+    }
     let mut c = crate::gfx::Canvas::new(w, h);
+    // hot=x,y: the pointer there; custom=card.key: that colour's sliders open
+    if let Some((x, y)) = args.iter().find_map(|a| a.strip_prefix("hot=")).and_then(|v| v.split_once(',')).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) {
+        s.paint_win(&mut c);
+        s.hover = s.hit_at(x, y);
+    }
+    if let Some(k) = args.iter().find_map(|a| a.strip_prefix("custom=")) {
+        s.hex_for = ["tone", "accent", "glowc", "clockc"].into_iter().find(|x| *x == k).map(|x| ("desk", x));
+        s.hsl = [0.58, 0.8, 0.6];
+        s.hex.set("#4794eb");
+    }
+    if page == Page::DeskSets {
+        s.read_sets();
+    }
+    if let Some(n) = args.iter().find_map(|a| a.strip_prefix("menu=")).and_then(|v| v.parse::<usize>().ok()) {
+        s.paint_win(&mut c);
+        s.menu = s.picks().into_iter().nth(n);
+    }
     let n: u32 = std::env::var("MIST_BENCH").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     s.paint_win(&mut c);
     if n > 0 {
@@ -1257,7 +1552,7 @@ fn apply_plain(s: &mut Settings, r: Res) {
 pub fn open(page: &str) {
     let id = match page {
         "" | "desk" => "desktop",
-        "general" => "home",
+        "clock" => "desk-clock",
         "lock" => "lockscreen",
         "notif" => "notifications",
         p => p,
@@ -1281,24 +1576,312 @@ pub fn run(args: &[String]) -> i32 {
 mod desk_tests {
     use super::*;
 
-    // the desktop page: a widget tile's gear and a preview card's buttons lie over their tile / card, so a
-    // click on them must not fall through to it
+    // every page is in the sidebar or under one that is, and its name leads back to it
+    #[test]
+    fn pages_reachable() {
+        let side: Vec<Page> = pages::SIDEBAR.iter().flat_map(|g| g.iter().copied()).collect();
+        for p in pages::ALL {
+            assert_eq!(Page::from_id(p.id()), Some(p));
+            assert!(side.contains(&p.top()) || p == Page::Accounts, "{p:?}");
+        }
+        assert_eq!(side.iter().filter(|p| p.parent().is_some()).count(), 0);
+        // a widget's key opens that widget; the names of merged pages still open something
+        for w in crate::desktop::WIDGETS {
+            assert_eq!(Page::from_id(w.0), Some(Page::Widget(w.0)));
+        }
+        for old in ["personalization", "widgets", "language", "default-apps", "general", "time", "system", "devices"] {
+            assert!(Page::from_id(old).is_some(), "{old}");
+        }
+    }
+
+    // every page paints in the default and in the smallest window, and the sidebar reaches its last page there
+    #[test]
+    fn pages_paint() {
+        if !crate::text::has_ui_font() {
+            return;
+        }
+        let mut s = Settings::new(Page::Home);
+        for (w, h) in [(W0, H0), (720, 520)] {
+            for p in pages::ALL {
+                s.page = p;
+                s.side_follow = true;
+                s.paint_win(&mut crate::gfx::Canvas::new(w, h));
+                assert!(p == Page::Accounts || s.hits.iter().any(|x| x.4 == Hit::A(Act::Nav(p.top()))), "{p:?} at {w}x{h}");
+            }
+        }
+    }
+
+    // a list opens over its page: an entry is clickable, everything else closes it
+    #[test]
+    fn drop_down_list() {
+        if !crate::text::has_ui_font() {
+            return;
+        }
+        let mut s = Settings::new(Page::Power);
+        let mut c = crate::gfx::Canvas::new(W0, H0);
+        s.paint_win(&mut c);
+        s.menu = s.picks().first().cloned();
+        assert!(s.menu.is_some());
+        s.paint_win(&mut c);
+        assert_eq!(s.menu_items.len(), 8);
+        for (_, _, a) in s.menu_items.clone() {
+            let h = s.hits.iter().rev().find(|h| h.4 == Hit::A(a.clone())).cloned().unwrap();
+            assert_eq!(s.hit_at(h.0 + h.2 / 2.0, h.1 + h.3 / 2.0), Some(Hit::A(a)));
+            assert!(h.1 >= 0.0 && h.1 + h.3 <= H0 as f32);
+        }
+        assert_eq!(s.hit_at(4.0, 4.0), Some(Hit::MenuOut));
+    }
+
+    // a search result scrolls its page to the row
+    #[test]
+    fn search_opens_the_row() {
+        if !crate::text::has_ui_font() {
+            return;
+        }
+        let mut s = Settings::new(Page::Home);
+        s.search.set("przyciemnienie");
+        let h = paint::search_hits(&s).into_iter().find(|h| h.page == Page::LockScreen).expect("found");
+        assert_eq!(h.act(), Act::Goto(Page::LockScreen, "Przyciemnienie".into()));
+        s.search.set("");
+        s.page = Page::LockScreen;
+        s.focus_row = Some(("Przyciemnienie".into(), Instant::now() + Duration::from_secs(9), false));
+        s.paint_win(&mut crate::gfx::Canvas::new(W0, 560));
+        assert!(s.scroll > 0.0);
+        let y = s.focus_y.expect("painted");
+        assert!(y > 92.0 && y < 560.0, "{y}");
+        // other words and no diacritics find a page too
+        for (q, p) in [("jasnosc", Page::Display), ("haslo", Page::Accounts), ("wifi", Page::Network), ("tapeta", Page::Wallpaper)] {
+            s.search.set(q);
+            assert!(paint::search_hits(&s).iter().any(|h| h.page == p), "{q}");
+        }
+    }
+
+    fn desk_page(p: Page, v: Value) -> Settings {
+        let mut s = Settings::new(p);
+        s.cfg.v = v;
+        // the preview's monitor, whatever this machine has
+        s.d.mons = vec![Mon { name: "T-1".into(), w: 1920, h: 1080, scale: 1.0, ..Default::default() }];
+        s
+    }
+    fn cards(n: usize) -> Value {
+        json!({ "order": ["calendar", "weather", "system", "clocks", "music", "note", "time", "photo", "astro", "net"], "desk": { "cards": n } })
+    }
+    fn thing(s: &Settings, k: &str) -> (f32, f32, f32, f32) {
+        s.hits.iter().find(|h| h.4 == Hit::Thing(k.into())).map(|h| (h.0, h.1, h.2, h.3)).unwrap_or_else(|| panic!("no {k} in the preview"))
+    }
+
+    // the desktop page: a widget tile's gear and a card's cross lie over their tile / card, so a click on them must
+    // not fall through to it; the scrolled rows take no clicks under the preview
     #[test]
     fn desktop_page_hits() {
         if !crate::text::has_ui_font() {
             eprintln!("skipped: no UI font installed (Inter, Noto Sans, DejaVu Sans)");
             return;
         }
-        let mut s = Settings::new(Page::Desktop);
-        s.paint_win(&mut crate::gfx::Canvas::new(1120, 760));
-        let shown = s.cfg.shown();
-        let small: Vec<_> = s.hits.iter().filter(|h| h.2 <= 28.0 && matches!(h.4, Hit::A(Act::Nav(Page::Widget(_)) | Act::WidgetShow(..) | Act::DeskSlot(..)))).cloned().collect();
-        for (x, y, w, h, k) in &small {
-            assert!(s.hit_at(x + w / 2.0, y + h / 2.0).as_ref() == Some(k), "covered: {k:?}");
+        let mut s = desk_page(Page::Desktop, cards(3));
+        let mut c = crate::gfx::Canvas::new(1120, 820);
+        s.paint_win(&mut c);
+        let gears: Vec<_> = s.hits.iter().filter(|h| h.2 <= 28.0 && matches!(h.4, Hit::A(Act::Nav(Page::Widget(_))))).cloned().collect();
+        assert!(!gears.is_empty());
+        for (x, y, w, h, k) in &gears {
+            if *y > 92.0 + s.pin {
+                assert!(s.hit_at(x + w / 2.0, y + h / 2.0).as_ref() == Some(k), "covered: {k:?}");
+            }
         }
-        let n = |f: &dyn Fn(&Act) -> bool| small.iter().filter(|h| matches!(&h.4, Hit::A(a) if f(a))).count();
-        assert_eq!(n(&|a| matches!(a, Act::WidgetShow(_, false))), shown.len());
-        assert_eq!(n(&|a| matches!(a, Act::DeskSlot(..))), shown.len().saturating_sub(1) * 2);
-        assert!(n(&|a| matches!(a, Act::Nav(_))) > 0);
+        for k in ["calendar", "weather", "system", "clock"] {
+            let t = thing(&s, k);
+            assert_eq!(s.hit_at(t.0 + t.2 / 2.0, t.1 + t.3 / 2.0), Some(Hit::Thing(k.into())));
+        }
+        // pointed at, a card shows its cross
+        s.hover = Some(Hit::Thing("system".into()));
+        s.paint_win(&mut c);
+        let x = s.hits.iter().find(|h| h.2 == 22.0 && h.4 == Hit::A(Act::WidgetShow("system", false))).cloned().expect("a cross");
+        assert_eq!(s.hit_at(x.0 + 11.0, x.1 + 11.0), Some(x.4));
+        s.scroll = 200.0;
+        s.paint_win(&mut c);
+        for h in s.hits.clone().iter().filter(|h| matches!(h.4, Hit::A(Act::WidgetShow(_, true)))) {
+            let (x, y) = (h.0 + h.2 / 2.0, h.1 + h.3 / 2.0);
+            assert!(y > 92.0 + s.pin || s.hit_at(x, y) != Some(h.4.clone()), "a tile under the preview is clickable");
+        }
+    }
+
+    // a card dragged onto another one's place takes it; free, it stays where it is put; undo brings both back
+    #[test]
+    fn desk_drag() {
+        if !crate::text::has_ui_font() {
+            return;
+        }
+        let mut cx = Cx::detached();
+        let mut s = desk_page(Page::Desktop, cards(5));
+        let start = s.cfg.v.clone();
+        let mut c = crate::gfx::Canvas::new(1120, 820);
+        s.paint_win(&mut c);
+        let mid = |t: (f32, f32, f32, f32)| (t.0 + t.2 / 2.0, t.1 + t.3 / 2.0);
+        let (a, b) = (mid(thing(&s, "calendar")), mid(thing(&s, "clocks")));
+        s.take("calendar".into(), a.0, a.1);
+        for i in 1..=10 {
+            let f = i as f32 / 10.0;
+            s.drag_to(a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f, &mut cx);
+        }
+        s.let_go(&mut cx);
+        assert_eq!(s.cfg.shown(), ["weather", "system", "clocks", "calendar", "music"]);
+        // written
+        assert_eq!(crate::desktop::Cfg::load().shown(), s.cfg.shown());
+        s.act(Act::Undo, &mut cx);
+        assert_eq!(s.cfg.v, start);
+        s.act(Act::Redo, &mut cx);
+        assert_eq!(s.cfg.shown()[3], "calendar");
+        // free: turning it on moves nothing, a drag moves only the held card
+        s.paint_win(&mut c);
+        let before = thing(&s, "music");
+        s.act(Act::Arrange(true), &mut cx);
+        s.paint_win(&mut c);
+        assert_eq!(thing(&s, "music"), before);
+        let m = mid(before);
+        s.take("music".into(), m.0, m.1);
+        s.drag_to(m.0 - 60.0, m.1 + 70.0, &mut cx);
+        s.let_go(&mut cx);
+        s.paint_win(&mut c);
+        let now = thing(&s, "music");
+        // (it goes on a little, off the card it was let go over and level with the others)
+        assert!((now.0 - before.0 + 60.0).abs() < 30.0 && (now.1 - before.1 - 70.0).abs() < 30.0, "{before:?} {now:?}");
+        let lay = |s: &mut Settings| crate::desklook::layout(&s.cfg, &mut s.text, 1920, 1080);
+        let clear = |s: &mut Settings| {
+            let l = lay(s);
+            s.cfg.shown().iter().all(|k| !crate::desklook::covered(&l, k))
+        };
+        assert!(clear(&mut s));
+        // widgets taken off and put on, one after another: each gets a place of its own (they used to pile up)
+        for k in ["music", "clocks", "system", "calendar"] {
+            s.act(Act::WidgetShow(k, false), &mut cx);
+        }
+        for k in ["note", "time", "photo", "system"] {
+            s.act(Act::WidgetShow(k, true), &mut cx);
+            assert!(clear(&mut s), "{k}: {:?}", s.cfg.v["desk"]["at"]);
+        }
+        // the clock in every typeface and layout: the same middle
+        let was = lay(&mut s).clock;
+        for (k, v) in [("clockf", json!("mono")), ("clockf", json!("wide")), ("clockl", json!("analog")), ("clockl", json!("stack")), ("clock", json!("small"))] {
+            s.act(Act::Look("desk", k, v), &mut cx);
+            let c = lay(&mut s).clock;
+            assert_eq!(c.0 + c.2 / 2.0, was.0 + was.2 / 2.0, "{k}");
+        }
+        // a click opens the card's page
+        let m = mid(thing(&s, "system"));
+        s.take("system".into(), m.0, m.1);
+        s.let_go(&mut cx);
+        assert_eq!(s.page, Page::Widget("system"));
+    }
+
+    // the lock screen: the preview's clock and field are dragged to a side or the middle, never in between; a style,
+    // a line of text, the desktop's clock, undo
+    #[test]
+    fn lock_page() {
+        if !crate::text::has_ui_font() {
+            return;
+        }
+        let mut cx = Cx::detached();
+        let mut s = desk_page(Page::LockScreen, json!({ "lock": { "clock": "small" } }));
+        let mut c = crate::gfx::Canvas::new(1120, 820);
+        s.paint_win(&mut c);
+        let mid = |t: (f32, f32, f32, f32)| (t.0 + t.2 / 2.0, t.1 + t.3 / 2.0);
+        let start = s.cfg.v.clone();
+        let (a, u) = (mid(thing(&s, "lock-clock")), mid(thing(&s, "lock-who")));
+        let (px, py, k) = s.pv;
+        for (to, side) in [(0.12, "left"), (0.45, "center"), (0.9, "right")] {
+            let a = mid(thing(&s, "lock-clock"));
+            s.take("lock-clock".into(), a.0, a.1);
+            s.drag_to(px + 1920.0 * k * to, py + 1080.0 * k * 0.4, &mut cx);
+            s.let_go(&mut cx);
+            s.paint_win(&mut c);
+            assert_eq!(s.cfg.s("lock", "align"), side);
+        }
+        let now = mid(thing(&s, "lock-clock"));
+        assert!(now.0 > a.0 && (now.1 - py - 1080.0 * k * 0.4).abs() < 5.0, "{a:?} {now:?}");
+        s.take("lock-who".into(), u.0, u.1);
+        s.drag_to(px + 40.0, py + 1080.0 * k * 0.5, &mut cx);
+        s.let_go(&mut cx);
+        assert_eq!((s.cfg.s("lock", "walign"), s.cfg.s("lock", "whop")), ("left".into(), "middle".into()));
+        // written; the desktop is untouched
+        assert_eq!(crate::desktop::Cfg::load().v["lock"]["walign"], "left");
+        assert!(s.cfg.v["desk"].is_null());
+        for _ in 0..4 {
+            s.act(Act::Undo, &mut cx);
+        }
+        assert_eq!(s.cfg.v, start);
+        s.act(Act::LockPreset(2), &mut cx);
+        assert_eq!(crate::locklook::preset_now(&s.cfg), Some(2));
+        s.act(Act::LockExtra("weather"), &mut cx);
+        s.act(Act::Look("lock", "note", json!("Mój komputer")), &mut cx);
+        s.set_num("lock", "clock", 1.0);
+        let l = crate::locklook::of(&s.cfg);
+        assert_eq!((l.size, l.note.as_str(), l.extra.len()), (320.0, "Mój komputer", 1));
+        s.cfg.v["desk"] = json!({ "clock": "small", "clockf": "mono", "clockw": "bold" });
+        s.act(Act::LockFromDesk, &mut cx);
+        let l = crate::locklook::of(&s.cfg);
+        assert_eq!((l.size, l.weight, l.face.as_str(), l.note.as_str()), (96.0, 800.0, "mono", "Mój komputer"));
+        s.act(Act::LockReset, &mut cx);
+        assert!(s.cfg.v["lock"].is_null() && s.lock_note.text.is_empty());
+        // every background and both states paint; asleep the field can be hidden
+        for bg in ["wall", "photo", "color"] {
+            s.act(Act::Look("lock", "bg", json!(bg)), &mut cx);
+            s.act(Act::Look("lock", "whow", json!("wake")), &mut cx);
+            for on in [true, false] {
+                s.act(Act::LockAwake(on), &mut cx);
+                s.paint_win(&mut c);
+                assert_eq!(s.hits.iter().any(|h| h.4 == Hit::Thing("lock-who".into())), on);
+            }
+        }
+    }
+
+    // the look: one card's own, given to all, a preset over it, a slider, defaults
+    #[test]
+    fn desk_looks() {
+        if !crate::text::has_ui_font() {
+            return;
+        }
+        let mut cx = Cx::detached();
+        let mut s = desk_page(Page::DeskStyle, cards(8));
+        let look = |s: &Settings, k: &str| crate::desklook::look(&s.cfg, k);
+        s.act(Act::OwnLook("music", true), &mut cx);
+        assert_eq!(look(&s, "music"), look(&s, "desk"));
+        s.set_num("music", "radius", 0.0);
+        s.act(Act::Look("music", "body", json!("solid")), &mut cx);
+        assert_eq!((look(&s, "music").radius, look(&s, "note").radius), (0.0, 26.0));
+        s.act(Act::LookToAll("music"), &mut cx);
+        assert_eq!((look(&s, "note").radius, s.cfg.v["music"]["skin"].is_null()), (0.0, true));
+        s.act(Act::Preset(3), &mut cx);
+        assert_eq!(crate::desklook::preset_now(&s.cfg), Some(3));
+        assert!(look(&s, "note").dark);
+        // an own colour, mixed and typed
+        s.act(Act::Custom("desk", "tone"), &mut cx);
+        s.hex.set("#123456");
+        assert!(s.hex_typed(&mut cx));
+        assert_eq!(s.cfg.s("desk", "tone"), "#123456");
+        s.set_hsl(2, 0.5);
+        assert_ne!(s.cfg.s("desk", "tone"), "#123456");
+        s.act(Act::DeskReset, &mut cx);
+        assert_eq!(crate::desklook::preset_now(&s.cfg), Some(0));
+        assert_eq!(s.cfg.cards(), 8);
+        // a ninth card replaces the last one, taking one off leaves the others in order
+        s.act(Act::WidgetShow("astro", true), &mut cx);
+        assert_eq!((s.cfg.cards(), s.cfg.shown()[7].as_str()), (8, "astro"));
+        s.act(Act::WidgetShow("weather", false), &mut cx);
+        assert_eq!(s.cfg.shown()[..3], ["calendar", "system", "clocks"]);
+        // a set saved, the desktop changed, the set back
+        let want = s.cfg.v.clone();
+        s.set_name.set("Praca");
+        s.act(Act::SetSave, &mut cx);
+        s.act(Act::Preset(6), &mut cx);
+        s.act(Act::SetLoad("Praca".into()), &mut cx);
+        assert_eq!(s.cfg.v, want);
+        for p in [Page::DeskSets, Page::DeskStyle, Page::DeskClock, Page::Widget("music")] {
+            s.page = p;
+            s.paint_win(&mut crate::gfx::Canvas::new(W0, H0));
+            assert!(s.pin > 100.0);
+        }
+        s.act(Act::SetDelete("Praca".into()), &mut cx);
+        assert!(s.dv.sets.is_empty());
+        let _ = std::fs::remove_dir_all(crate::desktop::Cfg::dir());
     }
 }

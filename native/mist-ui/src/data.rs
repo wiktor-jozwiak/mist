@@ -158,8 +158,10 @@ pub fn agenda(cal: &Value, n: usize, days: i64) -> Vec<Value> {
 pub fn wx_code(h: &Value) -> i64 {
     let code = h["code"].as_i64().unwrap_or(3);
     let mm = h["pr"].as_f64().or(h["rain"].as_f64()).unwrap_or(0.0);
+    // a whole day needs more than a trace to be a rainy one
+    let trace = if h["pr"].is_number() { 0.1 } else { 1.0 };
     match (code, h["pop"].as_f64()) {
-        (51..=67 | 80..=82, Some(pop)) if pop < 30.0 && mm < 0.1 => 3,
+        (51..=67 | 80..=82, Some(pop)) if pop < 30.0 && mm < trace => 3,
         _ => code,
     }
 }

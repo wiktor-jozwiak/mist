@@ -15,12 +15,12 @@ them by hand only for what the UI does not offer; `mist-ui` re-reads them on its
 
 | Key | Values | |
 |---|---|---|
-| `lang` | `auto`, `pl`, `en`, `de`, `es`, `fr` | UI language; `auto` follows `$LANG`, falls back to English. Set in Settings → General |
+| `lang` | `auto`, `pl`, `en`, `de`, `es`, `fr` | UI language; `auto` follows `$LANG`, falls back to English. Set in Settings → Language & time |
 | `primary` | a Hyprland monitor name | where the dock, island, desktop and weather sky go; default: Hyprland's first monitor |
 | `contrast` | `high` | accessibility: secondary text near full opacity, glass panels opaque (read at start; `MIST_CONTRAST=high` overrides) |
-| `theme` | `mist`, `catppuccin`, `nord`, `gruvbox`, `tokyonight`, `rosepine`, `dracula`, or the name of `~/.config/mist/themes/<name>.json` | tints the glass, app windows and accent (Settings → Personalization → Colours; `MIST_THEME` overrides). Open app windows (Files, Player, Settings) repaint as soon as `settings.json` or the theme file is saved. A theme file: `{"name": "My theme", "accent": "#88c0d0", "tone": "#2e3440", "window_top": "#2e3440", "window_bottom": "#242933"}`, missing keys keep Mist's. Dark themes only: text stays white |
-| `accent` | `"#rrggbb"`, `"wallpaper"` | the accent colour, over the theme's (Settings → Personalization → Colours; picking a theme clears it); `wallpaper`: taken from the photo once per change (cached in `~/.cache/mist/accent-wall.json`), a live wallpaper or a grey photo keep the default |
-| `workspace_names` | `{"1": "Work", "2": "Games"}` | shown in the bar over an empty desktop (Settings → Multitasking) |
+| `theme` | `mist`, `catppuccin`, `nord`, `gruvbox`, `tokyonight`, `rosepine`, `dracula`, or the name of `~/.config/mist/themes/<name>.json` | tints the glass, app windows and accent (Settings → Theme & colours; `MIST_THEME` overrides). Open app windows (Files, Player, Settings) repaint as soon as `settings.json` or the theme file is saved. A theme file: `{"name": "My theme", "accent": "#88c0d0", "tone": "#2e3440", "window_top": "#2e3440", "window_bottom": "#242933"}`, missing keys keep Mist's. Dark themes only: text stays white |
+| `accent` | `"#rrggbb"`, `"wallpaper"` | the accent colour, over the theme's (Settings → Theme & colours; picking a theme clears it); `wallpaper`: taken from the photo once per change (cached in `~/.cache/mist/accent-wall.json`), a live wallpaper or a grey photo keep the default |
+| `workspace_names` | `{"1": "Work", "2": "Games"}` | shown in the bar over an empty desktop (Settings → Windows & desktops) |
 | `dnd_auto` | `{"hours": "22:00-07:00", "fullscreen": true, "sharing": true}` | Do Not Disturb by itself: in quiet hours (`""` = never), over a fullscreen window, while the screen is shared or recorded. Urgent notifications still come through (Settings → Notifications) |
 
 ### `widgets.json`: the desktop
@@ -29,11 +29,69 @@ Written by Settings (right click on the desktop).
 
 | Key | Values |
 |---|---|
-| `order` | the three cards, left to right: `["garmin", "weather", "running"]` |
-| `desk.cards` | how many places the row shows, `1` to `3` |
-| `desk.clock` | `big`, `small`, `hide` |
-| `desk.date`, `desk.sun` | `show`, `hide` (the date, the sunrise / sunset path) |
-| `desk.glass` | card background: `light`, `normal`, `dark` |
+| `order` | the cards, left to right: `["garmin", "weather", "running"]` |
+| `desk.cards` | how many cards are shown, `1` to `8` (as many as the screen holds) |
+| `desk.arrange` | `auto` (rows under the clock), `free` (each thing where `desk.at` says) |
+| `desk.at` | free arrangement: `{"clock": [x, y, hx, hy], "weather": [x, y]}` in logical pixels. A card's point is its top left corner; the clock's is the one it is held by: `hx` `0` left, `0.5` middle, `1` right, `hy` `0` top, `1` bottom, so another typeface or size does not move it. A clock with only `[x, y]` is held by its top left corner |
+| `desk.align`, `desk.valign` | `left`, `center`, `right`; `top`, `middle`, `bottom`: where the automatic layout stands |
+| `<card>.w` | the card's width: `m`, `l`, `xl` |
+| `weather.sky` | the live sky behind the weather card: `show`, `hide` |
+
+The look of the cards, for all of them in `desk`; the same keys in `<card>.skin` change one card only:
+
+| Key | Values |
+|---|---|
+| `body` | `glass`, `solid`, `outline`, `bare` (no background) |
+| `glass` | density: `clear`, `light`, `normal`, `dark` or `0` to `100` |
+| `tone` | background colour: `theme` or `"#rrggbb"` |
+| `glow`, `glowc` | the glow's strength in percent; its colour: `auto` (each card's own), `system`, `"#rrggbb"` |
+| `accent` | charts and rings: `mist`, `system`, `"#rrggbb"` |
+| `radius`, `shadow`, `alpha` | corner radius in pixels; shadow and opacity in percent |
+| `edge` | `glass`, `thin`, `accent`, `off` |
+| `ink` | text: `auto` (by the background), `light`, `dark` |
+
+The clock, in `desk`:
+
+| Key | Values |
+|---|---|
+| `clock` | `big`, `small`, `hide` or a size in pixels |
+| `clockl`, `clockg` | `line`, `stack`, `analog`; fill `solid`, `fade` |
+| `clockf` | `sf`, `rounded`, `condensed`, `wide`, `serif`, `slab`, `mono`, `segoe`, `cantarell`, `inter` (the installed ones) |
+| `clockw`, `clocka` | weight; opacity `full`, `soft`, `ghost` or a percent |
+| `clockc` | `white`, `accent`, `system`, `warm`, `blue`, `pink` or `"#rrggbb"` |
+| `clocksh` | shadow: `off`, `normal`, `strong` |
+| `date`, `datep`, `datesz` | `show`, `year`, `day`, `short`, `hide`; `top` or `bottom` of the clock; size in pixels |
+| `sun` | the sunrise / sunset path: `show`, `hide` |
+
+The lock screen, in `lock` (Settings → Lock screen; read when the screen locks). `clock`, `clockl`, `clockf`,
+`clockw`, `clocka`, `clockc`, `clocksh` and `datep`, `datesz` are as in `desk`, and also:
+
+| Key | Values |
+|---|---|
+| `clockg` | the clock's fill: `glass`, `solid`, `fade` |
+| `h12` | `24`, `12` |
+| `date`, `datef` | `show`, `hide`; `full`, `year`, `day`, `short` |
+| `align`, `pos` | the clock: `left`, `center`, `right`; its height, `0` (top) to `100` (bottom) |
+| `extra`, `note` | the lines below the clock: any of `weather`, `sun`, `battery`; your own text, up to 120 characters |
+| `walign`, `whop` | the user and the password field: `left`, `center`, `right`; `low`, `middle` |
+| `whow` | when they show: `always`, `wake` (after a key or a move; typing works at once either way) |
+| `avatar`, `avs`, `avsh` | the user's picture: `show`, `hide`; size in pixels; `round`, `square` |
+| `name`, `hint`, `power` | the name, the hint below the field, the power button: `show`, `hide`. Errors and Caps Lock always show |
+| `field`, `fieldw`, `fieldr` | the field: `glass`, `solid`, `light`, `outline`, `line`; width and corner radius in pixels |
+| `bg` | `wall` (the desktop's), `photo` (`bgi`), `color` (`bgc`) |
+| `bgi`, `bgc` | a picture (absolute path; if it is gone, the desktop's is shown); `"#rrggbb"` |
+| `blur`, `blurs` | the background's blur: `wake`, `always`, `never`; strength in percent |
+| `sat`, `dim`, `vig` | colours `full`, `muted`, `gray`; dimming in percent; the shade at the top and bottom `show`, `hide` |
+
+Pictures chosen in Settings are copied to `~/.local/share/mist/lock` (JPEG, at most 3840 pixels wide), so the
+original can be moved or deleted. The login screen (`greeter`) keeps the default look.
+
+Saved desktops (Settings → Desktop & widgets → Sets) are copies of this file in `~/.config/mist/desks/<name>.json`.
+
+The cards' own options:
+
+| Key | Values |
+|---|---|
 | `weather.hero` | the big number: `temp`, `feels`, `rain`, `wind` |
 | `weather.metric` | the hourly chart: `temp`, `rain`, `wind` |
 | `weather.days` | 4-day forecast: `show`, `hide` |
@@ -53,7 +111,7 @@ cards close up.
 { "city": "Kraków", "lat": 50.06, "lon": 19.94 }
 ```
 
-Chosen in Settings → General (search through Open-Meteo geocoding). Without it the weather card
+Chosen in Settings → Desktop & widgets → Weather (search through Open-Meteo geocoding). Without it the weather card
 asks for a place and nothing is fetched.
 
 ### `wallpaper.json`
@@ -124,6 +182,7 @@ The experimental compositor's key bindings, autostart, monitors and switches; fu
 | `swipe 3\|4\|off` | touchpad: N fingers (default 3) sideways move to the next / previous workspace, which follows the fingers (lifting past a third finishes it, a short swipe goes back); up opens the overview, down closes it. 4 fingers (while `swipe` is not 4) snap the focused window like Super+arrows: left / right half, up maximized, down restored |
 | `cursor_size 24\|32\|48\|64`, `animations on\|off`, `sticky_keys on\|off` | accessibility (Settings → Accessibility): pointer size in px (16 to 128; exported as `XCURSOR_SIZE` to children), compositor motion, Shift / Ctrl / Alt (AltGr) tapped one at a time stay down for the next key or click (Super is not sticky: its release opens Start); apply on `reload`. Text size for the shell and Mist apps is `{"text_scale": 1.25}` in `settings.json` (`MIST_TEXT_SCALE` overrides; 0.8 to 1.3; text above 17 px grows less, so headings and big numbers stay put). Reduced motion for the shell itself is `{"motion": "reduced"}` in `settings.json` (the Animations switch sets both) |
 | `output NAME off\|on` (IPC, `wlr-randr --output NAME --off`, Settings → Display) | turns a monitor off or on; its windows move to another; lasts until unplug or restart |
+| `titlebar off\|on APP` | the Mist title bar for one app (app id or X11 class, as in `hyprctl clients`), when the automatic choice is wrong: an app that asks to draw its own title bar gets no Mist bar, except terminals and mpv, which have no buttons of their own. `on` cannot add a bar to an app that does not negotiate decorations (GTK). Applies on `reload` |
 | `vrr fullscreen\|off`, `swallow on`, `middle_click_paste off` | as Hyprland's misc options |
 
 A fullscreen game with keyboard focus (Steam / gamescope games, Fortnite, Minecraft) keeps the pointer on its monitor; holding Super, or switching away with Alt+Tab, lets it out.
@@ -131,7 +190,7 @@ A fullscreen game with keyboard focus (Steam / gamescope games, Fortnite, Minecr
 | `direct_scanout game\|on\|off` | a client's buffer goes straight to the screen (Hyprland `render:direct_scanout`). `game` (default): a fullscreen game's, primary plane only; `on`: any window, overlay planes too (on NVIDIA that showed torn or stale windows); `off`: everything composited |
 | `screencopy_dmabuf on` | screen casting into the client's GPU buffer (opt-in) |
 | `workspaces vertical` | workspaces stacked top to bottom (niri): the switch slides up / down and the touchpad swipe goes up / down (fingers up bring the next one); default horizontal |
-| `corner tl\|tr\|bl\|br ACTION` | hot corner: the pointer pushed into that screen corner runs ACTION once (`corner tl overview`, `corner br showdesktop`; `off` removes it). Not over a fullscreen window, not while dragging; corners another monitor continues past do not count (Settings → Multitasking) |
+| `corner tl\|tr\|bl\|br ACTION` | hot corner: the pointer pushed into that screen corner runs ACTION once (`corner tl overview`, `corner br showdesktop`; `off` removes it). Not over a fullscreen window, not while dragging; corners another monitor continues past do not count (Settings → Windows & desktops) |
 | `fifo on` | wp-fifo + wp-commit-timing: Vulkan FIFO (vsync) and Proton-paced clients are paced by the display refresh instead of frame callbacks (opt-in; off in safe mode) |
 
 Actions worth a bind besides Hyprland's: `overview` (Mission Control, SUPER+G by default: the monitor's

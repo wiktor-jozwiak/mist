@@ -133,6 +133,11 @@ pub struct Cx {
     next_token: u64,
 }
 impl Cx {
+    // for tests: commands are collected, nothing is sent
+    #[cfg(test)]
+    pub fn detached() -> Cx {
+        Cx { cmds: Vec::new(), mods: Default::default(), tx: calloop::channel::channel().0, display: std::ptr::null_mut(), next_token: 0 }
+    }
     pub fn redraw(&mut self, id: WinId) {
         self.cmds.push(Cmd::Redraw(id));
     }

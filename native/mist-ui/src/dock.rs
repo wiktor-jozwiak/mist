@@ -1,7 +1,7 @@
 // Dock (Dock.qml 1:1): light liquid-glass slab, radius 22, 46 px tiles, padding 8, gap 8;
 // [Start] | pinned + running (grouped per app) | [Kosz]. Shown on the bare desktop; when windows are
 // open it slides away and comes back from a 2 px strip at the bottom edge. Hover lifts a tile and shows
-// its name in a glass pill; a dot marks running apps, a badge counts their windows.
+// its name in a glass pill; a dot marks running apps, a badge counts their windows. Dragging a tile reorders.
 use crate::anim::{Anim, Ease};
 use crate::apps::{Apps, Icons};
 use crate::gfx::{Canvas, Rgba};
@@ -41,6 +41,18 @@ pub enum Slot {
     Sep,
 }
 
+/// A left press on an app tile; it turns into a drag once the pointer has moved DRAG_MIN away
+pub struct Drag {
+    key: String,
+    from: (f32, f32), // where it was pressed
+    grab: f32,        // pointer x inside the tile
+    x: f32,           // pointer x now
+    pub on: bool,
+}
+const DRAG_MIN: f32 = 6.0;
+const STEP: f32 = SIZE + GAP;
+const FIRST_APP: usize = 2; // slots before the apps: Start, Sep
+
 pub struct Dock {
     pub pins: Vec<String>,
     pub apps: Vec<App>,
@@ -54,6 +66,8 @@ pub struct Dock {
     pub pressed_slot: Option<usize>,
     pub lift: HashMap<String, (Anim, Anim)>, // per slot key: scale, translate y
     pub label: HashMap<String, Anim>,        // label pill opacity
+    pub drag: Option<Drag>,
+    shift: HashMap<String, Anim>,            // x offset of a tile from its slot (a drag makes room, a drop settles)
     tiles: HashMap<String, Option<Rc<Tile>>>,
     pub asked: std::collections::HashSet<String>,
     glass_cache: Option<(u32, Canvas)>,
@@ -81,7 +95,7 @@ pub fn slot_key(s: &Slot) -> String {
 
 impl Dock {
     pub fn new() -> Dock {
-        let mut d = Dock { pins: Vec::new(), apps: Vec::new(), slots: Vec::new(), hovered: false, menu_open: false, start_open: false, bare: true, y: Anim::new(68.0), hover_slot: None, pressed_slot: None, lift: HashMap::new(), label: HashMap::new(), tiles: HashMap::new(), asked: Default::default(), glass_cache: None, label_cache: HashMap::new() };
+        let mut d = Dock { pins: Vec::new(), apps: Vec::new(), slots: Vec::new(), hovered: false, menu_open: false, start_open: false, bare: true, y: Anim::new(68.0), hover_slot: None, pressed_slot: None, lift: HashMap::new(), label: HashMap::new(), drag: None, shift: HashMap::new(), tiles: HashMap::new(), asked: Default::default(), glass_cache: None, label_cache: HashMap::new() };
         d.load_pins();
         d
     }
@@ -99,7 +113,7 @@ impl Dock {
         let _ = std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap_or_default());
     }
     pub fn shown(&self) -> bool {
-        self.bare || self.hovered || self.menu_open || self.start_open
+        self.bare || self.hovered || self.menu_open || self.start_open || self.dragging()
     }
 
     // Dock.items: pinned apps in order (with their windows), then the other running apps
@@ -144,6 +158,124 @@ impl Dock {
         s.push(Slot::Trash);
         self.slots = s;
         self.glass_cache = None;
+        // the dragged app closed: nothing to drop
+        if self.drag.as_ref().is_some_and(|g| self.app(&g.key).is_none()) {
+            self.drag = None;
+        }
+        self.update_shift();
+    }
+
+    // ---------------------------------------------------------------- drag to reorder
+    pub fn dragging(&self) -> bool {
+        self.drag.as_ref().is_some_and(|g| g.on)
+    }
+    pub fn drag_press(&mut self, ww: f32, x: f32, y: f32) {
+        self.drag = self.slot_at(ww, x, y).and_then(|i| match &self.slots[i] {
+            Slot::App(k) => Some(Drag { key: k.clone(), from: (x, y), grab: x - self.slot_x(ww)[i], x, on: false }),
+            _ => None,
+        });
+    }
+    /// The pointer moved with the button down; true while a tile is being dragged
+    pub fn drag_move(&mut self, x: f32, y: f32) -> bool {
+        let Some(g) = &mut self.drag else { return false };
+        g.x = x;
+        g.on = g.on || (x - g.from.0).hypot(y - g.from.1) >= DRAG_MIN;
+        if !g.on {
+            return false;
+        }
+        self.pressed_slot = None;
+        self.hover_slot = self.drag_slot();
+        self.update_shift();
+        true
+    }
+    pub fn drag_cancel(&mut self) {
+        self.drag = None;
+        self.update_shift();
+    }
+    fn drag_slot(&self) -> Option<usize> {
+        let g = self.drag.as_ref()?;
+        self.slots.iter().position(|s| matches!(s, Slot::App(k) if *k == g.key))
+    }
+    // x of the dragged tile: under the pointer, within the row of apps
+    fn drag_x(&self, xs: &[f32]) -> Option<f32> {
+        let g = self.drag.as_ref().filter(|g| g.on)?;
+        let first = *xs.get(FIRST_APP)?;
+        Some((g.x - g.grab).clamp(first, first + STEP * self.apps.len().saturating_sub(1) as f32))
+    }
+    // the dragged app's place now and the one it would drop into. Pinned apps stay first: a pinned one moves among
+    // them, a running one dropped between them gets pinned there (one with no desktop entry cannot be)
+    fn drag_places(&self) -> Option<(usize, usize)> {
+        let g = self.drag.as_ref().filter(|g| g.on)?;
+        let from = self.apps.iter().position(|a| a.key == g.key)?;
+        let moved = ((g.x - g.from.0) / STEP).round() as i32;
+        let pinned = self.apps.iter().filter(|a| a.pinned).count() as i32;
+        let last = self.apps.len() as i32 - 1;
+        let (lo, hi) = match &self.apps[from] {
+            a if a.pinned => (0, pinned - 1),
+            a if a.exec.is_empty() => (pinned, last),
+            _ => (0, last),
+        };
+        Some((from, (from as i32 + moved).clamp(lo, hi) as usize))
+    }
+    // the other tiles make room for the dragged one
+    fn update_shift(&mut self) {
+        let places = self.drag_places();
+        let shift = &mut self.shift;
+        shift.retain(|k, _| self.apps.iter().any(|a| a.key == *k));
+        for (i, a) in self.apps.iter().enumerate() {
+            let to = match places {
+                Some((from, to)) if i > from && i <= to => -STEP,
+                Some((from, to)) if i < from && i >= to => STEP,
+                _ => 0.0,
+            };
+            if to != 0.0 || shift.contains_key(&a.key) {
+                shift.entry(a.key.clone()).or_insert(Anim::new(0.0)).set(to, 160.0, Ease::OutCubic);
+            }
+        }
+    }
+    /// The button is up: the new order, every tile glides from where it is drawn into its slot. None = it was no
+    /// drag (a click); Some(true) = the pins changed (save them).
+    pub fn drag_drop(&mut self, ww: f32, apps: &Apps) -> Option<bool> {
+        if !self.dragging() {
+            self.drag = None;
+            return None;
+        }
+        let xs = self.slot_x(ww);
+        let places = self.drag_places();
+        let held = self.drag_x(&xs);
+        self.drag = None;
+        let (Some((from, to)), Some(held)) = (places, held) else { return Some(false) };
+        let mut drawn: Vec<f32> = self.apps.iter().enumerate().map(|(i, a)| xs[FIRST_APP + i] + self.shift.get(&a.key).map(|s| s.value()).unwrap_or(0.0)).collect();
+        drawn[from] = held;
+        let mut app = self.apps.remove(from);
+        let x = drawn.remove(from);
+        drawn.insert(to, x);
+        let was_pinned = app.pinned;
+        app.pinned = was_pinned || self.apps.get(to).is_some_and(|a| a.pinned);
+        let changed = app.pinned && (from != to || !was_pinned);
+        let key = app.key.clone();
+        self.apps.insert(to, app);
+        if changed {
+            self.move_pin(&key, to, apps);
+        }
+        for (i, a) in self.apps.iter().enumerate() {
+            self.slots[FIRST_APP + i] = Slot::App(a.key.clone());
+            let mut s = Anim::new(drawn[i] - xs[FIRST_APP + i]);
+            s.set(0.0, 160.0, Ease::OutCubic);
+            self.shift.insert(a.key.clone(), s);
+        }
+        Some(changed)
+    }
+    // self.pins after the app moved to place `to`; pins of apps that are not installed now keep theirs
+    fn move_pin(&mut self, key: &str, to: usize, apps: &Apps) {
+        let id = |p: &String| apps.lookup(p).map(|e| e.id.clone()).unwrap_or_default();
+        let raw = self.pins.iter().find(|p| id(p) == key).cloned().unwrap_or(key.to_string());
+        self.pins.retain(|p| id(p) != key);
+        let place = |k: &str| self.pins.iter().position(|p| id(p) == k);
+        let next = self.apps.get(to + 1).filter(|a| a.pinned).and_then(|a| place(&a.key));
+        let prev = to.checked_sub(1).and_then(|i| place(&self.apps[i].key)).map(|i| i + 1);
+        let at = next.or(prev).unwrap_or(self.pins.len());
+        self.pins.insert(at, raw);
     }
 
     pub fn slab_w(&self) -> f32 {
@@ -184,11 +316,12 @@ impl Dock {
     }
 
     pub fn animating(&self) -> bool {
-        self.y.running() || self.lift.values().any(|(a, b)| a.running() || b.running()) || self.label.values().any(|a| a.running())
+        self.y.running() || self.lift.values().any(|(a, b)| a.running() || b.running()) || self.label.values().any(|a| a.running()) || self.shift.values().any(|a| a.running())
     }
 
     // hover / press: scale 1.07 / 0.96, lift -3 / -1 (200 ms OutCubic); label opacity (140 ms)
     pub fn update_lift(&mut self) {
+        let dragging = self.dragging();
         for (i, s) in self.slots.iter().enumerate() {
             if *s == Slot::Sep {
                 continue;
@@ -200,7 +333,7 @@ impl Dock {
             e.0.set(if pr { 0.96 } else if hov { 1.07 } else { 1.0 }, 200.0, Ease::OutCubic);
             e.1.set(if pr { -1.0 } else if hov { -3.0 } else { 0.0 }, 200.0, Ease::OutCubic);
             let l = self.label.entry(k).or_insert(Anim::new(0.0));
-            l.set(if hov && !self.menu_open { 1.0 } else { 0.0 }, 140.0, Ease::Linear);
+            l.set(if hov && !self.menu_open && !dragging { 1.0 } else { 0.0 }, 140.0, Ease::Linear);
         }
     }
     pub fn update_y(&mut self) {
@@ -264,10 +397,23 @@ impl Dock {
         if let Some((_, gc)) = &self.glass_cache {
             c.pm.draw_pixmap((sx - 40.0).round() as i32, (sy - 40.0).round() as i32, gc.pm.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
         }
-        let xs = self.slot_x(ww);
+        let mut xs = self.slot_x(ww);
         let slots = self.slots.clone();
-        let iy = sy + PAD;
+        let held = self.drag_x(&xs);
+        let held_slot = held.and_then(|_| self.drag_slot());
         for (i, s) in slots.iter().enumerate() {
+            if let Slot::App(k) = s {
+                xs[i] += self.shift.get(k).map(|a| a.value()).unwrap_or(0.0);
+            }
+        }
+        if let (Some(i), Some(x)) = (held_slot, held) {
+            xs[i] = x;
+        }
+        let iy = sy + PAD;
+        // the dragged tile last, over the others
+        let order = (0..slots.len()).filter(|i| Some(*i) != held_slot).chain(held_slot);
+        for i in order {
+            let s = &slots[i];
             let x = xs[i];
             if *s == Slot::Sep {
                 c.rrect(x, iy + SIZE * 0.2, 1.0, SIZE * 0.6, 0.0, Rgba(1.0, 1.0, 1.0, 0.18));
@@ -466,5 +612,61 @@ mod tests {
         d.rebuild(&Hypr { clients: vec![cl("5", "a"), cl("2", "b"), cl("1", "a")], ..Default::default() }, &apps);
         assert_eq!(order(&d), ["a", "b"]);
         assert_eq!(d.apps[0].wins.iter().map(|w| w.address.as_str()).collect::<Vec<_>>(), ["1", "5"]);
+    }
+
+    fn entry(id: &str) -> crate::apps::Entry {
+        crate::apps::Entry { id: id.into(), name: id.into(), exec: id.into(), ..Default::default() }
+    }
+    // pins a, gone (not installed), b, c; running d (installed) and x (no desktop entry)
+    fn drag_dock() -> (Dock, Apps) {
+        let apps = Apps { entries: ["a", "b", "c", "d"].iter().map(|i| entry(i)).collect(), lang: "en" };
+        let mut d = Dock::new();
+        d.pins = ["a", "gone", "b", "c"].map(String::from).to_vec();
+        d.rebuild(&Hypr { clients: vec![cl("1", "d"), cl("2", "x")], ..Default::default() }, &apps);
+        d.y = Anim::new(68.0);
+        (d, apps)
+    }
+    // press app `from`, move by `dx`, release: what drag_drop said, the order, the pins
+    fn drag(from: usize, dx: f32) -> (Option<bool>, String, String) {
+        let (mut d, apps) = drag_dock();
+        let ww = d.win_w() as f32;
+        let x = d.slot_x(ww)[FIRST_APP + from] + 20.0;
+        d.drag_press(ww, x, 100.0);
+        d.drag_move(x + dx, 100.0);
+        let r = d.drag_drop(ww, &apps);
+        let order = |d: &Dock| d.apps.iter().map(|a| a.key.as_str()).collect::<Vec<_>>().join(" ");
+        let now = order(&d);
+        // a rebuild (a window opened, a focus change) keeps it
+        d.rebuild(&Hypr { clients: vec![cl("2", "x"), cl("1", "d")], ..Default::default() }, &apps);
+        assert_eq!(order(&d), now);
+        (r, now, d.pins.join(" "))
+    }
+
+    #[test]
+    fn drag_reorders() {
+        let t = |r, o: &str, p: &str| (r, o.to_string(), p.to_string());
+        // a click with a shaky hand is no drag
+        assert_eq!(drag(0, 4.0), t(None, "a b c d x", "a gone b c"));
+        assert_eq!(drag(0, 20.0), t(Some(false), "a b c d x", "a gone b c"));
+        assert_eq!(drag(0, STEP), t(Some(true), "b a c d x", "gone b a c"));
+        assert_eq!(drag(2, -2.0 * STEP), t(Some(true), "c a b d x", "c a gone b"));
+        // a pinned app stops at the last pin
+        assert_eq!(drag(0, 9.0 * STEP), t(Some(true), "b c a d x", "gone b c a"));
+        // running apps: among themselves no pin; between the pins one is pinned, unless it has no entry
+        assert_eq!(drag(3, STEP), t(Some(false), "a b c x d", "a gone b c"));
+        assert_eq!(drag(3, -STEP), t(Some(true), "a b d c x", "a gone b d c"));
+        assert_eq!(drag(4, -9.0 * STEP), t(Some(false), "a b c x d", "a gone b c"));
+    }
+
+    #[test]
+    fn dragged_app_closes() {
+        let (mut d, apps) = drag_dock();
+        let ww = d.win_w() as f32;
+        let x = d.slot_x(ww)[FIRST_APP + 3] + 20.0;
+        d.drag_press(ww, x, 100.0);
+        assert!(d.drag_move(x - STEP, 100.0));
+        d.rebuild(&Hypr { clients: vec![cl("2", "x")], ..Default::default() }, &apps);
+        assert!(!d.dragging());
+        assert_eq!(d.drag_drop(ww, &apps), None);
     }
 }

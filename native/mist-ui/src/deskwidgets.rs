@@ -6,6 +6,7 @@
 // has (island players, the calendar feed, the 2 s stats thread): no new thread, no polling. Options in
 // desktop::groups, the adjust button flips a card to them like the others.
 use crate::anim::Ease;
+use crate::desklook::{acc, cur, on_white, raw};
 use crate::desktop::*;
 use crate::gfx::{Canvas, Rgba};
 use crate::text::Text;
@@ -98,7 +99,7 @@ fn mean(pm: &Pixmap) -> Rgba {
         n += 1.0;
     }
     if n == 0.0 {
-        return ACC;
+        return acc();
     }
     let (r, g, b) = ((r / n) as f32, (g / n) as f32, (b / n) as f32);
     let mx = r.max(g).max(b).max(0.01);
@@ -176,7 +177,7 @@ impl Desk {
         let (cx, cy, cw) = (x + PAD, y + PAD, w - 2.0 * PAD);
         let paper = self.cfg.s("note", "look") == "paper";
         let glow = if paper { C_YELLOW.alpha(0.30) } else { WHITE.alpha(0.07) };
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((glow, 0.5, 0.15, 0.95)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((glow, 0.5, 0.15, 0.95)));
         let body = std::fs::read_to_string(note_path()).unwrap_or_default();
         let todo = body.lines().filter(|l| l.trim_start().starts_with("- [ ]")).count();
         let right = if todo > 0 { format!("{todo} do zrobienia") } else { String::new() };
@@ -226,7 +227,7 @@ impl Desk {
                     match mark {
                         1 => border(c, bx, by, bs, bs, 4.0, 1.5, FG2.alpha(0.7)),
                         2 => {
-                            rect(c, bx, by, bs, bs, 4.0, ACC.alpha(0.75));
+                            rect(c, bx, by, bs, bs, 4.0, acc().alpha(0.75));
                             c.icon(t, bx + bs / 2.0, by + bs / 2.0, "tick", bs - 2.0, Rgba(0.04, 0.06, 0.1, 0.95));
                         }
                         3 => circle(c, bx + bs / 2.0, by + bs / 2.0, 2.2, FG2.alpha(0.8)),
@@ -250,7 +251,7 @@ impl Desk {
         let now = crate::data::now();
         let tm = crate::data::local(now);
         let tint = Rgba::rgb8(0xa9, 0xa6, 0xf5, 1.0);
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((tint.alpha(0.16), 0.75, 0.2, 0.7)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((tint.alpha(0.16), 0.75, 0.2, 0.7)));
         self.head(c, t, "time", "Czas", &format!("{} {}", tm.tm_mday, crate::data::MONTHS_GEN[tm.tm_mon as usize]), x, y, w);
         let (f, mlen, ylen) = passed(now);
         let left = 1440 - (tm.tm_hour * 60 + tm.tm_min);
@@ -317,7 +318,7 @@ impl Desk {
         let (lat, lon) = (wx["lat"].as_f64().unwrap_or(51.48), wx["lon"].as_f64().unwrap_or(0.0));
         let view = self.cfg.s("astro", "view");
         let (sun_on, moon_on) = (view != "moon", view != "sun");
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((if sun_on { C_YELLOW.alpha(0.14) } else { C_BLUE.alpha(0.14) }, 0.5, 0.2, 0.75)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((if sun_on { C_YELLOW.alpha(0.14) } else { C_BLUE.alpha(0.14) }, 0.5, 0.2, 0.75)));
         let sun = crate::astro::sun(nowms, lat, lon);
         let moon = crate::astro::moon(nowms, lat, lon);
         self.head(c, t, "astro", match view.as_str() { "sun" => "Słońce", "moon" => "Księżyc", _ => "Słońce i Księżyc" }, "", x, y, w);
@@ -437,21 +438,21 @@ impl Desk {
             let pm = path.as_ref().and_then(|p| crate::img::decode_file(p, 640));
             self.photo = Some((key, path.unwrap_or_default(), pm));
         }
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), None);
+        Self::card_glass(c, x, y, w, BENTO_H, None);
         let (path, has) = self.photo.as_ref().map(|p| (p.1.clone(), p.2.is_some())).unwrap_or_default();
         if has {
             let fill = self.cfg.s("photo", "fit") != "fit";
             if let Some(pm) = self.photo.as_ref().and_then(|p| p.2.as_ref()) {
-                crate::img::draw(c, pm, x + 1.0, y + 1.0, w - 2.0, BENTO_H - 2.0, 25.0, fill, 1.0);
+                crate::img::draw(c, pm, x + 1.0, y + 1.0, w - 2.0, BENTO_H - 2.0, (cur().radius - 1.0).max(0.0), fill, 1.0);
             }
             // the own file is always called "photo": nothing to caption
             if self.cfg.s("photo", "caption") == "show" && pick != "file" {
                 let name = std::path::Path::new(&path).file_stem().map(|n| n.to_string_lossy().replace(['-', '_'], " ")).unwrap_or_default();
-                if let Some(p) = crate::gfx::rrect_path(x + 1.0, y + BENTO_H - 80.0, w - 2.0, 79.0, 25.0) {
+                if let Some(p) = crate::gfx::rrect_path(x + 1.0, y + BENTO_H - 80.0, w - 2.0, 79.0, (cur().radius - 1.0).max(0.0)) {
                     let k = Rgba(0.0, 0.0, 0.0, 1.0);
                     fill_lin(c, &p, (0.0, y + BENTO_H - 80.0), (0.0, y + BENTO_H), &[(0.0, k.alpha(0.0)), (1.0, k.alpha(0.55))]);
                 }
-                text(c, t, x + PAD, y + BENTO_H - PAD - 16.0, &name, &st(13.0, 600.0), FG, true, Some(w - 2.0 * PAD));
+                raw(|| text(c, t, x + PAD, y + BENTO_H - PAD - 16.0, &name, &st(13.0, 600.0), FG, true, Some(w - 2.0 * PAD)));
             }
         } else {
             c.icon(t, x + w / 2.0, y + BENTO_H / 2.0 - 18.0, "photo", 34.0, WHITE.alpha(0.35));
@@ -469,7 +470,7 @@ impl Desk {
     pub(crate) fn devices_card(&mut self, c: &mut Canvas, t: &mut Text, x: f32, y: f32, w: f32) {
         let (cx, cy, cw) = (x + PAD, y + PAD, w - 2.0 * PAD);
         let green = Rgba::rgb8(0x7d, 0xd8, 0x9a, 1.0);
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((green.alpha(0.14), 0.2, 0.25, 0.7)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((green.alpha(0.14), 0.2, 0.25, 0.7)));
         self.head(c, t, "devices", "Urządzenia", "", x, y, w);
         let (bat, phone, bt_on, bt_dev) = self.devs.clone();
         // icon, name, level 0..1 when known, what to say instead of (or next to) it, charging
@@ -558,13 +559,13 @@ impl Desk {
         let art_path = p.as_ref().map(|p| p.art.clone()).unwrap_or_default();
         if self.art.as_ref().map(|a| a.0 != art_path).unwrap_or(true) {
             let pm = if art_path.is_empty() { None } else { crate::img::decode_file(&art_path, 240) };
-            let tint = pm.as_ref().map(mean).unwrap_or(ACC);
+            let tint = pm.as_ref().map(mean).unwrap_or(acc());
             self.art = Some((art_path.clone(), pm, tint));
         }
-        let tint = self.art.as_ref().map(|a| a.2).unwrap_or(ACC);
+        let tint = self.art.as_ref().map(|a| a.2).unwrap_or(acc());
         let style = self.cfg.s("music", "style");
         let show = self.cfg.list("music", "show");
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((tint.alpha(0.24), 0.2, 0.25, 0.75)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((tint.alpha(0.24), 0.2, 0.25, 0.75)));
         let src = if show.iter().any(|s| s == "source") { p.as_ref().map(|p| p.identity.clone()).unwrap_or_default() } else { String::new() };
         self.head(c, t, "music", "Muzyka", &src, x, y, w);
         let Some(p) = p.filter(|p| !p.title.is_empty()) else {
@@ -633,7 +634,8 @@ impl Desk {
                 let hot = self.hovering(bx - r, my - r, 2.0 * r, 2.0 * r);
                 if cmd == "toggle" {
                     circle(c, bx, my, r, WHITE.alpha(if hot { 0.95 } else { 0.86 }));
-                    c.icon(t, bx + if p.playing { 0.0 } else { 1.5 }, my, icon, 20.0, Rgba(0.04, 0.06, 0.1, 0.95));
+                    let k = on_white();
+                    raw(|| c.icon(t, bx + if p.playing { 0.0 } else { 1.5 }, my, icon, 20.0, k.alpha(0.95)));
                 } else {
                     if hot && on {
                         circle(c, bx, my, r, WHITE.alpha(0.12));
@@ -655,7 +657,7 @@ impl Desk {
         let tm = crate::data::local(now);
         let view = self.cfg.s("calendar", "view");
         let monday = self.cfg.s("calendar", "week") != "sun";
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((C_BLUE.alpha(0.16), 0.8, 0.15, 0.7)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((C_BLUE.alpha(0.16), 0.8, 0.15, 0.7)));
         let items: Vec<Value> = self.cal["items"].as_array().cloned().unwrap_or_default();
         let upcoming = crate::data::upcoming(&self.cal, 4, 30);
         let title = format!("{} {}", MONTHS[tm.tm_mon as usize], tm.tm_year + 1900);
@@ -674,10 +676,10 @@ impl Desk {
             for e in upcoming.iter().take(4) {
                 let s = e["start"].as_i64().unwrap_or(0);
                 let soon = s - now < 86400 && s > now - 86400;
-                rect(c, cx, ey + 2.0, 3.0, 40.0, 1.5, if soon { ACC } else { WHITE.alpha(0.25) });
+                rect(c, cx, ey + 2.0, 3.0, 40.0, 1.5, if soon { acc() } else { WHITE.alpha(0.25) });
                 let day = crate::data::rel(s);
                 let ds = st(11.0, 650.0).spaced(0.6);
-                let dw = text(c, t, cx + 12.0, ey, &day.to_uppercase(), &ds, if soon { ACC } else { FAINT }, true, None);
+                let dw = text(c, t, cx + 12.0, ey, &day.to_uppercase(), &ds, if soon { acc() } else { FAINT }, true, None);
                 text(c, t, cx + 12.0 + dw + 8.0, ey, &crate::data::when(e), &st(11.0, 500.0).tnum(), MUTED, true, None);
                 text(c, t, cx + 12.0, ey + 16.0, e["title"].as_str().unwrap_or(""), &st(15.0, 600.0), FG, true, Some(cw - 12.0));
                 if let Some(wh) = e["where"].as_str().filter(|s| !s.is_empty()) {
@@ -731,15 +733,16 @@ impl Desk {
             if today {
                 circle(c, ccx, ccy, 12.0, WHITE.alpha(0.92));
             }
-            let col_ = if today { Rgba(0.04, 0.06, 0.1, 1.0) } else if ev[d] & 2 != 0 { WARN } else if wd == 0 || wd == 6 { FG2.alpha(0.6) } else if past { FG2.alpha(0.55) } else { FG };
-            text(c, t, (ccx - sw / 2.0).round(), ccy - nh / 2.0, &s, &if today { st(13.0, 750.0).tnum() } else { ns.clone() }, col_, !today, None);
+            let col_ = if today { on_white() } else if ev[d] & 2 != 0 { WARN } else if wd == 0 || wd == 6 { FG2.alpha(0.6) } else if past { FG2.alpha(0.55) } else { FG };
+            let mut num = || text(c, t, (ccx - sw / 2.0).round(), ccy - nh / 2.0, &s, &if today { st(13.0, 750.0).tnum() } else { ns.clone() }, col_, !today, None);
+            if today { raw(num) } else { num() };
             if ev[d] & 1 != 0 {
-                circle(c, ccx, ccy + 11.0, 1.8, if today { ACC } else { ACC.alpha(if past { 0.5 } else { 1.0 }) });
+                circle(c, ccx, ccy + 11.0, 1.8, if today { acc() } else { acc().alpha(if past { 0.5 } else { 1.0 }) });
             }
         }
         if self.cfg.s("calendar", "next") != "hide" {
             let (icon, s, col) = match upcoming.first() {
-                Some(e) => ("calEvent", format!("{} {} · {}", crate::data::rel(e["start"].as_i64().unwrap_or(0)), crate::data::when(e), e["title"].as_str().unwrap_or("")), ACC),
+                Some(e) => ("calEvent", format!("{} {} · {}", crate::data::rel(e["start"].as_i64().unwrap_or(0)), crate::data::when(e), e["title"].as_str().unwrap_or("")), acc()),
                 None => ("calendar", "Brak wydarzeń w planie".into(), MUTED),
             };
             footer(c, t, cx, cy + FOOT_Y, cw, icon, &s, col);
@@ -755,8 +758,8 @@ impl Desk {
         let show = self.cfg.list("system", "show");
         let style = self.cfg.s("system", "style");
         let ram = if mt > 0.0 { mu / mt } else { 0.0 };
-        let lvl = |f: f32| if f >= 0.9 { BAD } else if f >= 0.7 { WARN } else { ACC };
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((lvl(cpu as f32 / 100.0).alpha(0.16), 0.2, 0.2, 0.7)));
+        let lvl = |f: f32| if f >= 0.9 { BAD } else if f >= 0.7 { WARN } else { acc() };
+        Self::card_glass(c, x, y, w, BENTO_H, Some((lvl(cpu as f32 / 100.0).alpha(0.16), 0.2, 0.2, 0.7)));
         self.head(c, t, "system", "System", &format!("działa {}", uptime()), x, y, w);
         let gb = |b: f64| format!("{:.0}", b / 1e9);
         // (key, label, fraction, value, unit, detail)
@@ -770,7 +773,7 @@ impl Desk {
                         rows.push(("drive", "dysk", (u / tot) as f32, gb(u), "GB", format!("z {} GB", gb(tot))));
                     }
                 }
-                "net" => rows.push(("down", "transfer", ((rx / 1048576.0) / 50.0).min(1.0) as f32, format!("{:.1}", rx / 1048576.0).replace('.', crate::i18n::dec_sep()), "MB/s", "pobieranie".into())),
+                "net" => rows.push(("down", "transfer", ((rx / 1048576.0) / 50.0).min(1.0) as f32, format!("{:.1}", rx / 1048576.0).replace('.', crate::i18n::dec_sep()), "MB/s", crate::i18n::tr("pobieranie").to_string())),
                 _ => {}
             }
         }
@@ -840,8 +843,8 @@ impl Desk {
         let analog = self.cfg.s("clocks", "style") != "digital";
         let face = self.cfg.s("clocks", "face");
         let h12 = self.cfg.s("clocks", "h12") == "12";
-        let acc = match self.cfg.s("clocks", "accent").as_str() { "warm" => Rgba::rgb8(0xf6, 0xd9, 0xb0, 1.0), "blue" => C_BLUE, "white" => FG, _ => ACC };
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((C_YELLOW.alpha(0.12), 0.25, 0.3, 0.7)));
+        let acc = match self.cfg.s("clocks", "accent").as_str() { "warm" => Rgba::rgb8(0xf6, 0xd9, 0xb0, 1.0), "blue" => C_BLUE, "white" => FG, _ => acc() };
+        Self::card_glass(c, x, y, w, BENTO_H, Some((C_YELLOW.alpha(0.12), 0.25, 0.3, 0.7)));
         self.head(c, t, "clocks", "Zegary świata", "", x, y, w);
         let cities: Vec<_> = self.cfg.list("clocks", "cities").iter().filter_map(|k| CITIES.iter().find(|c| c.0 == k)).take(3).cloned().collect();
         let top = cy + 26.0;
@@ -921,31 +924,35 @@ impl Desk {
             let (mx, my, mr) = (cx + slot * (i as f32 + 0.5), ry0 + 26.0, 26.0);
             let night = !(6..20).contains(&hh);
             let (face, ink) = if night { (Rgba(0.09, 0.11, 0.17, 0.94), FG) } else { (Rgba(0.95, 0.96, 0.98, 0.94), Rgba(0.07, 0.09, 0.13, 1.0)) };
-            circle(c, mx, my, mr, face);
-            if night {
-                border(c, mx - mr, my - mr, 2.0 * mr, 2.0 * mr, mr, 1.0, WHITE.alpha(0.2));
-            }
-            for k in 0..12 {
-                let a = k as f32 / 12.0 * std::f32::consts::TAU;
-                let (r0, r1) = if k % 3 == 0 { (mr - 7.5, mr - 3.0) } else { (mr - 5.0, mr - 3.0) };
-                let mut pb = PathBuilder::new();
-                pb.move_to(mx + a.sin() * r0, my - a.cos() * r0);
-                pb.line_to(mx + a.sin() * r1, my - a.cos() * r1);
-                if let Some(p) = pb.finish() {
-                    stroke(c, &p, if k % 3 == 0 { 1.6 } else { 1.0 }, ink.alpha(if k % 3 == 0 { 0.75 } else { 0.4 }), true);
+            // the dial has colours of its own, on a light card too
+            let light = cur().dark;
+            raw(|| {
+                circle(c, mx, my, mr, face);
+                if night || light {
+                    border(c, mx - mr, my - mr, 2.0 * mr, 2.0 * mr, mr, 1.0, if light { Rgba(0.0, 0.0, 0.0, 0.14) } else { WHITE.alpha(0.2) });
                 }
-            }
-            let hours = (hh % 12) as f32 + mi as f32 / 60.0;
-            for (a, len, wd) in [(hours / 12.0, mr * 0.5, 2.6), (mi as f32 / 60.0, mr * 0.76, 1.7)] {
-                let a = a * std::f32::consts::TAU;
-                let mut pb = PathBuilder::new();
-                pb.move_to(mx - a.sin() * 3.0, my + a.cos() * 3.0);
-                pb.line_to(mx + a.sin() * len, my - a.cos() * len);
-                if let Some(p) = pb.finish() {
-                    stroke(c, &p, wd, ink, true);
+                for k in 0..12 {
+                    let a = k as f32 / 12.0 * std::f32::consts::TAU;
+                    let (r0, r1) = if k % 3 == 0 { (mr - 7.5, mr - 3.0) } else { (mr - 5.0, mr - 3.0) };
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(mx + a.sin() * r0, my - a.cos() * r0);
+                    pb.line_to(mx + a.sin() * r1, my - a.cos() * r1);
+                    if let Some(p) = pb.finish() {
+                        stroke(c, &p, if k % 3 == 0 { 1.6 } else { 1.0 }, ink.alpha(if k % 3 == 0 { 0.75 } else { 0.4 }), true);
+                    }
                 }
-            }
-            circle(c, mx, my, 2.6, acc);
+                let hours = (hh % 12) as f32 + mi as f32 / 60.0;
+                for (a, len, wd) in [(hours / 12.0, mr * 0.5, 2.6), (mi as f32 / 60.0, mr * 0.76, 1.7)] {
+                    let a = a * std::f32::consts::TAU;
+                    let mut pb = PathBuilder::new();
+                    pb.move_to(mx - a.sin() * 3.0, my + a.cos() * 3.0);
+                    pb.line_to(mx + a.sin() * len, my - a.cos() * len);
+                    if let Some(p) = pb.finish() {
+                        stroke(c, &p, wd, ink, true);
+                    }
+                }
+                circle(c, mx, my, 2.6, acc);
+            });
             let ns_ = st(12.0, 650.0);
             let nm = crate::i18n::tr(name).into_owned();
             let nw = width(t, &nm, &ns_).min(slot - 6.0);
@@ -1111,7 +1118,7 @@ impl Desk {
     pub(crate) fn net_card(&mut self, c: &mut Canvas, t: &mut Text, x: f32, y: f32, w: f32) {
         let (cx, cy, cw) = (x + PAD, y + PAD, w - 2.0 * PAD);
         let rx = self.stats.3;
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((C_BLUE.alpha(0.16), 0.8, 0.25, 0.7)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((C_BLUE.alpha(0.16), 0.8, 0.25, 0.7)));
         self.head(c, t, "net", "Sieć", "pobieranie", x, y, w);
         let (v, u) = rate(rx);
         let (vs, us) = (st(38.0, 600.0).tnum(), st(13.0, 550.0));
@@ -1196,12 +1203,12 @@ impl Desk {
             (2, true) => (C_REST, "przerwa"),
             (1, false) => (C_WORK, "wstrzymane"),
             (2, false) => (C_REST, "wstrzymane"),
-            _ => (ACC, "gotowe"),
+            _ => (acc(), "gotowe"),
         };
         let total = if f.phase == 2 { rest } else { work };
         let rem = if f.phase == 0 { work } else { f.remaining(now) };
         let frac = (rem as f32 / total.max(1) as f32).clamp(0.0, 1.0);
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((tint.alpha(0.18), 0.5, 0.3, 0.8)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((tint.alpha(0.18), 0.5, 0.3, 0.8)));
         let right = if f.done > 0 { format!("dziś {}", f.done) } else { String::new() };
         self.head(c, t, "focus", "Skupienie", &right, x, y, w);
         let (rcx, rcy, rr) = (x + w / 2.0, cy + 34.0 + 70.0, 66.0);
@@ -1258,7 +1265,7 @@ impl Desk {
         let tm = crate::data::local(crate::data::now());
         let y4 = (tm.tm_year + 1900) as i64;
         let tint = Rgba::rgb8(0xb9, 0xa7, 0xf5, 1.0);
-        Self::card_glass(c, x, y, w, BENTO_H, glass_tint(&self.cfg), Some((tint.alpha(0.15), 0.3, 0.8, 0.7)));
+        Self::card_glass(c, x, y, w, BENTO_H, Some((tint.alpha(0.15), 0.3, 0.8, 0.7)));
         self.head(c, t, "year", "Rok", &y4.to_string(), x, y, w);
         let marks = self.cfg.list("year", "marks");
         let has = |k: &str| marks.iter().any(|m| m == k);
@@ -1291,7 +1298,7 @@ impl Desk {
             let free = wkd && (jan1 + d as i64 + 3).rem_euclid(7) >= 5;
             let col = match mark[d] {
                 2 => WARN.alpha(if d < today { 0.6 } else { 0.95 }),
-                1 if d > today => ACC.alpha(0.95),
+                1 if d > today => acc().alpha(0.95),
                 _ if d < today => tint.alpha(if free { 0.5 } else { 0.85 }),
                 _ => WHITE.alpha(if free { 0.27 } else { 0.13 }),
             };
