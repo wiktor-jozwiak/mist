@@ -1,9 +1,10 @@
 // Mist Settings painting. Immediate mode like Mist Files: every paint rebuilds the hit list that input reads.
-// Left: the glass sidebar (traffic lights, the account, the search field, the categories as coloured tiles).
-// Right: the page header (title or breadcrumb), then the page's blocks scrolled under it: cards of rows with
+// Left: the glass sidebar (traffic lights, the account, the search field, the pages in groups).
+// Right: the page header (back, title or breadcrumb), then the page's blocks scrolled under it: cards of rows with
 // one control each, the wallpaper grid, accent swatches, quick tiles. Only what is on screen is drawn.
 use super::pages::{Act, Block, Btn, Ctl, Page, Row, Thumb, Tile, ALL, SIDEBAR};
 use super::{Fid, Hit, Settings, Sl};
+use crate::files::smart::fold;
 use crate::gfx::{stroke_rrect, Canvas, Rgba};
 use crate::glass::{self, Glass};
 use crate::text::{Style, Text};
@@ -14,12 +15,12 @@ const HEAD: f32 = 92.0;
 const PAD: f32 = 34.0;
 const MAX_W: f32 = 940.0;
 
-const FG: Rgba = Rgba(244.0 / 255.0, 247.0 / 255.0, 251.0 / 255.0, 0.97);
-const FG2: Rgba = Rgba(222.0 / 255.0, 230.0 / 255.0, 242.0 / 255.0, 0.86);
-const MUTED: Rgba = Rgba(206.0 / 255.0, 216.0 / 255.0, 232.0 / 255.0, 0.70);
-const FAINT: Rgba = Rgba(196.0 / 255.0, 208.0 / 255.0, 226.0 / 255.0, 0.55);
-const HAIR: Rgba = Rgba(200.0 / 255.0, 214.0 / 255.0, 236.0 / 255.0, 0.09);
-const WHITE: Rgba = Rgba(1.0, 1.0, 1.0, 1.0);
+pub const FG: Rgba = Rgba(244.0 / 255.0, 247.0 / 255.0, 251.0 / 255.0, 0.97);
+pub const FG2: Rgba = Rgba(222.0 / 255.0, 230.0 / 255.0, 242.0 / 255.0, 0.86);
+pub const MUTED: Rgba = Rgba(206.0 / 255.0, 216.0 / 255.0, 232.0 / 255.0, 0.70);
+pub const FAINT: Rgba = Rgba(196.0 / 255.0, 208.0 / 255.0, 226.0 / 255.0, 0.55);
+pub const HAIR: Rgba = Rgba(200.0 / 255.0, 214.0 / 255.0, 236.0 / 255.0, 0.09);
+pub const WHITE: Rgba = Rgba(1.0, 1.0, 1.0, 1.0);
 
 // glyphs the shell's icons.rs does not have (tabler-icons code points)
 fn glyph(name: &str) -> Option<char> {
@@ -29,6 +30,8 @@ fn glyph(name: &str) -> Option<char> {
     let c = match name {
         "accessible" => 0xeba9,
         "plane" => 0xeb6f,
+        "arrow-back-up" => 0xeb77,
+        "arrow-forward-up" => 0xeb78,
         "app-window" => 0xefe6,
         "arrows-maximize" => 0xea28,
         "bell-off" => 0xece9,
@@ -62,13 +65,16 @@ fn glyph(name: &str) -> Option<char> {
         "microphone" => 0xeaf0,
         "numbers" => 0xf015,
         "package" => 0xeaff,
+        "pencil" => 0xeb04,
         "pointer" => 0xf265,
         "refresh" => 0xeb13,
         "router" => 0xeb18,
+        "selector" => 0xeb1d,
         "server" => 0xeb1f,
         "speakerphone" => 0xed61,
         "star" => 0xeb2e,
         "typography" => 0xebc5,
+        "user" => 0xeb4d,
         "user-circle" => 0xef68,
         "user-shield" => 0xf7d0,
         "volume-off" => 0xf1c3,
@@ -77,7 +83,7 @@ fn glyph(name: &str) -> Option<char> {
     };
     char::from_u32(c)
 }
-fn gl(c: &mut Canvas, t: &mut Text, cx: f32, cy: f32, name: &str, size: f32, col: Rgba) {
+pub fn gl(c: &mut Canvas, t: &mut Text, cx: f32, cy: f32, name: &str, size: f32, col: Rgba) {
     let Some(ch) = glyph(name) else { return };
     let st = Style::icon(size);
     let s = ch.to_string();
@@ -91,66 +97,115 @@ fn win_bg() -> [(f32, Rgba); 2] {
     let (a0, a1) = if crate::theme::high_contrast() { (0.97, 0.98) } else { (0.78, 0.86) };
     [(0.0, Rgba::rgb8(t.0, t.1, t.2, a0)), (1.0, Rgba::rgb8(b.0, b.1, b.2, a1))]
 }
+// the window's background from the column x0 on, over what is there, `rows` rows down. Every row is one colour, so
+// the gradient is worked out for a strip and copied across (the whole window took 5 ms a frame)
+fn fill_bg(c: &mut Canvas, x0: usize, rows: usize) {
+    const N: u32 = 16;
+    let (w, h) = (c.pm.width() as usize, c.pm.height());
+    let mut strip = Canvas::new(N, h);
+    if let Some(r) = tiny_skia::Rect::from_xywh(0.0, 0.0, N as f32, h as f32) {
+        crate::desktop::fill_lin(&mut strip, &tiny_skia::PathBuilder::from_rect(r), (0.0, 0.0), (0.0, h as f32), &win_bg());
+    }
+    let src = strip.pm.data().chunks_exact(N as usize * 4);
+    for (row, s) in c.pm.data_mut().chunks_exact_mut(w * 4).zip(src).take(rows) {
+        for d in row[(x0 * 4).min(w * 4)..].chunks_mut(N as usize * 4) {
+            d.copy_from_slice(&s[..d.len()]);
+        }
+    }
+}
 fn rgb(v: u32) -> Rgba {
     Rgba::rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8, 1.0)
 }
-fn st(size: f32, w: f32) -> Style {
+pub fn st(size: f32, w: f32) -> Style {
     Style::ui(size, w)
 }
-fn right_text(c: &mut Canvas, t: &mut Text, xr: f32, cy: f32, s: &str, s_: &Style, col: Rgba) -> f32 {
+pub fn right_text(c: &mut Canvas, t: &mut Text, xr: f32, cy: f32, s: &str, s_: &Style, col: Rgba) -> f32 {
     let w = t.width(s, s_);
     c.text(t, xr - w, cy, s, s_, col);
     w
 }
 
-// search results: (title, page, where) for every page title, caption and row matching the query (in the
-// source language and in the shown one)
-pub fn search_hits(s: &Settings) -> Vec<(String, Page, String)> {
-    let q = s.search.text.trim().to_lowercase();
+// the colour dots go under the title in a narrow window
+fn dots_below(n: usize, cw: f32) -> bool {
+    n as f32 * 32.0 + 300.0 > cw
+}
+
+// a search result: the page, or a row (or a caption) on it
+pub struct Found {
+    pub title: String,
+    pub page: Page,
+    // the page's name, under its parent's
+    pub path: String,
+}
+impl Found {
+    pub fn act(&self) -> Act {
+        if self.title == self.page.title() { Act::Nav(self.page) } else { Act::Goto(self.page, self.title.clone()) }
+    }
+}
+
+// search results for every page title, caption and row matching the query (in the source language and in the
+// shown one, case and diacritics ignored), best first: the title starts with it, holds it, then the page's other
+// words, then a row's description
+pub fn search_hits(s: &Settings) -> Vec<Found> {
+    let q = fold(s.search.text.trim());
     if q.is_empty() {
         return Vec::new();
     }
-    let m = |x: &str| x.to_lowercase().contains(&q) || crate::i18n::tr(x).to_lowercase().contains(&q);
+    let rank = |x: &str| {
+        [fold(x), fold(&crate::i18n::tr(x))].iter().filter_map(|t| t.find(&q).map(|i| if i == 0 { 0 } else { 1 })).min()
+    };
     let path = |p: Page| match p.parent() {
         Some(par) => format!("{} › {}", crate::i18n::tr(par.title()), crate::i18n::tr(p.title())),
         None => crate::i18n::tr(p.title()).to_string(),
     };
-    let mut out: Vec<(String, Page, String)> = Vec::new();
-    let push = |t: &str, p: Page, out: &mut Vec<(String, Page, String)>| {
-        if !out.iter().any(|o| o.0 == t && o.1 == p) {
-            out.push((t.to_string(), p, path(p)));
+    let mut out: Vec<(u8, Found)> = Vec::new();
+    let mut push = |k: u8, t: &str, p: Page| {
+        if !out.iter().any(|o| o.1.title == t && o.1.page == p) {
+            out.push((k, Found { title: t.to_string(), page: p, path: path(p) }));
         }
     };
-    for p in ALL {
-        if m(p.title()) {
-            push(p.title(), p, &mut out);
+    let widgets = crate::desktop::WIDGETS.iter().map(|w| w.0).filter(|k| crate::data::available(k)).map(Page::Widget);
+    let pages: Vec<Page> = ALL.into_iter().chain(widgets).collect();
+    for p in &pages {
+        if let Some(k) = rank(p.title()) {
+            push(k, p.title(), *p);
+        } else if p.words().split(' ').any(|w| w.starts_with(&q)) {
+            push(2, p.title(), *p);
         }
     }
-    for p in ALL {
+    for p in pages {
         // the long, data-made lists are not searched (packages, every app, every shortcut)
-        if matches!(p, Page::Installed | Page::Updates | Page::Keys) {
+        if matches!(p, Page::Home | Page::Installed | Page::Updates | Page::Keys) {
             continue;
         }
         for b in s.blocks(p) {
             match b {
                 Block::Card(rows) => {
-                    for r in rows {
-                        if m(&r.title) || (!r.sub.is_empty() && m(&r.sub) && r.sub.len() < 60) {
-                            push(&r.title, p, &mut out);
+                    // a row that only leads to another page: that page is found itself
+                    for r in rows.iter().filter(|r| !matches!(r.act, Some(Act::Nav(_)))) {
+                        if let Some(k) = rank(&r.title) {
+                            push(k, &r.title, p);
+                        } else if r.sub.len() < 60 && rank(&r.sub).is_some() {
+                            push(3, &r.title, p);
                         }
                     }
                 }
-                Block::Caption(c) if m(&c) => push(&c, p, &mut out),
+                Block::Caption(c) => {
+                    if let Some(k) = rank(&c) {
+                        push(k, &c, p);
+                    }
+                }
                 _ => {}
             }
         }
     }
+    out.sort_by_key(|o| o.0);
     out.truncate(40);
-    out
+    out.into_iter().map(|o| o.1).collect()
 }
 
 impl Settings {
-    fn hit(&mut self, x: f32, y: f32, w: f32, h: f32, k: Hit) -> bool {
+    pub fn hit(&mut self, x: f32, y: f32, w: f32, h: f32, k: Hit) -> bool {
         let on = self.hover.as_ref() == Some(&k);
         self.hits.push((x, y, w, h, k));
         on
@@ -161,15 +216,12 @@ impl Settings {
         self.h = c.h();
         let (ww, wh) = (self.w, self.h);
         self.hits.clear();
-        c.clear();
-        if let Some(r) = tiny_skia::Rect::from_xywh(0.0, 0.0, ww, wh) {
-            let path = tiny_skia::PathBuilder::from_rect(r);
-            crate::desktop::fill_lin(c, &path, (0.0, 0.0), (0.0, wh), &win_bg());
-        }
+        fill_bg(c, 0, wh as usize);
         self.hit(0.0, 0.0, ww, wh, Hit::Drag);
         let x0 = SIDE_X + SIDE_W + PAD;
         let cw = (ww - x0 - PAD).min(MAX_W).max(280.0);
 
+        self.cw = cw;
         // ---- the page body, scrolled under the header
         let searching = !self.search.text.trim().is_empty();
         let blocks = if searching {
@@ -177,13 +229,24 @@ impl Settings {
             if hits.is_empty() {
                 vec![Block::Note("Nic nie znaleziono. Spróbuj innego słowa.".into())]
             } else {
-                vec![Block::Card(hits.into_iter().map(|(t, p, w)| Row::nav(p.icon(), &t, &w, p)).collect())]
+                let sel = self.search_sel.min(hits.len() - 1);
+                let row = |(i, h): (usize, Found)| {
+                    let sub = if h.act() == Act::Nav(h.page) && h.page.parent().is_none() { "Strona".to_string() } else { h.path.clone() };
+                    let mut r = Row::nav(h.page.icon(), &h.title, &sub, h.page).on(h.act());
+                    r.lit = i == sel;
+                    r
+                };
+                vec![Block::Card(hits.into_iter().enumerate().map(row).collect())]
             }
         } else {
             self.blocks(self.page)
         };
-        let top = HEAD + 6.0;
+        // the desktop's pages keep their preview in sight over the scrolled rows
+        self.pin = if searching { 0.0 } else { self.pin_height(cw) };
+        let head = HEAD + self.pin;
+        let top = head + 6.0;
         let mut y = top - self.scroll;
+        self.focus_y = None;
         self.hit(x0 - PAD, HEAD, ww - x0 + PAD, wh - HEAD, Hit::Content);
         for b in &blocks {
             y = self.block(c, b, x0, y, cw);
@@ -193,26 +256,35 @@ impl Settings {
         if self.scroll > self.max_scroll {
             self.scroll = self.max_scroll;
         }
+        // opened from the search: scroll to that row, once it is there (some rows come with the worker's answer)
+        if let (Some(f), Some(fy)) = (self.focus_row.as_mut().filter(|f| !f.2), self.focus_y) {
+            f.2 = true;
+            let to = (self.scroll + fy - (head + (wh - head) * 0.38)).clamp(0.0, self.max_scroll);
+            if to != self.scroll {
+                self.scroll = to;
+                return self.paint_win(c);
+            }
+        }
 
         // ---- the header over it: the window background again, then the title
         let hx = SIDE_X + SIDE_W + 1.0;
-        if let Some(r) = tiny_skia::Rect::from_xywh(hx, 0.0, ww - hx, HEAD) {
-            let paint = tiny_skia::Paint { blend_mode: tiny_skia::BlendMode::Clear, ..Default::default() };
-            c.pm.fill_rect(r, &paint, tiny_skia::Transform::identity(), None);
-            let path = tiny_skia::PathBuilder::from_rect(r);
-            crate::desktop::fill_lin(c, &path, (0.0, 0.0), (0.0, wh), &win_bg());
-        }
+        fill_bg(c, hx as usize, head.round() as usize);
         // a hairline once the rows go under the header
         if self.scroll > 1.0 {
-            c.rrect(x0, HEAD - 1.0, cw, 1.0, 0.0, HAIR);
+            c.rrect(x0, head - 1.0, cw, 1.0, 0.0, HAIR);
         }
         self.hit(hx, 0.0, ww - hx, HEAD, Hit::Drag);
         self.header(c, x0, cw, searching);
+        if self.pin > 0.0 {
+            // what is scrolled under it takes no clicks
+            self.hit(hx, HEAD, ww - hx, self.pin, Hit::Content);
+            self.paint_pin(c, x0, HEAD, cw);
+        }
 
         // ---- the scroll bar: always there while the page is longer than the window, wider under the pointer,
         // the accent while held; the track takes clicks too
         if self.max_scroll > 0.5 {
-            let (ty, th) = (HEAD + 6.0, wh - HEAD - 18.0);
+            let (ty, th) = (head + 6.0, wh - head - 18.0);
             let view = wh - top;
             let tbh = (th * view / (view + self.max_scroll)).clamp(40.0, th);
             let at = ty + self.scroll / self.max_scroll * (th - tbh);
@@ -230,6 +302,9 @@ impl Settings {
         // ---- sidebar on top
         self.sidebar(c);
 
+        // ---- the open drop-down list
+        self.menu_list(c);
+
         // ---- toast
         if let Some((s, _)) = self.toast.clone() {
             let ts = st(13.0, 560.0);
@@ -241,6 +316,48 @@ impl Settings {
         }
     }
 
+    // the open list under its button, the chosen entry ticked; the rest of the window closes it
+    fn menu_list(&mut self, c: &mut Canvas) {
+        if self.menu.is_none() {
+            return;
+        }
+        if self.menu_items.is_empty() {
+            // its row is gone (the page changed under it)
+            self.menu = None;
+            return;
+        }
+        let items = std::mem::take(&mut self.menu_items);
+        self.hit(0.0, 0.0, self.w, self.h, Hit::MenuOut);
+        let (bx, by, bw, bh) = self.menu_at;
+        let (s, son) = (st(13.0, 500.0), st(13.0, 620.0));
+        let ih = 32.0;
+        let w = items.iter().map(|i| self.text.width(&i.0, &son)).fold(0.0, f32::max) + 58.0;
+        let w = w.max(bw).min(self.w - 24.0);
+        let h = items.len() as f32 * ih + 12.0;
+        let x = (bx + bw - w).max(12.0);
+        // under the button, or over it when the window ends sooner
+        let y = if by + bh + 6.0 + h <= self.h - 10.0 { by + bh + 6.0 } else { (by - 6.0 - h).max((self.h - 10.0 - h).min(by).max(8.0)).min(self.h - 10.0 - h).max(8.0) };
+        let (t, _) = crate::theme::window_tokens();
+        glass::shadow(c, x, y + 6.0, w, h, 12.0, 18.0, 0.0, Rgba(0.0, 0.0, 0.0, 0.45));
+        c.rrect(x, y, w, h, 12.0, Rgba::rgb8(t.0, t.1, t.2, 1.0).mix(WHITE, 0.05));
+        stroke_rrect(c, x, y, w, h, 12.0, WHITE.alpha(0.16));
+        let a = crate::theme::accent();
+        for (i, (l, on, act)) in items.iter().enumerate() {
+            let iy = y + 6.0 + i as f32 * ih;
+            let hov = self.hit(x + 6.0, iy, w - 12.0, ih, Hit::A(act.clone()));
+            if hov || self.menu_sel == Some(i) {
+                c.rrect(x + 6.0, iy + 1.0, w - 12.0, ih - 2.0, 7.0, WHITE.alpha(0.11));
+            }
+            if *on {
+                c.icon(&mut self.text, x + 22.0, iy + ih / 2.0, "check", 14.0, a);
+            }
+            let ls = if *on { &son } else { &s };
+            let l = crate::bar::elide(&mut self.text, l, ls, w - 52.0);
+            c.text(&mut self.text, x + 38.0, iy + ih / 2.0, &l, ls, FG);
+        }
+        self.menu_items = items;
+    }
+
     fn header(&mut self, c: &mut Canvas, x0: f32, cw: f32, searching: bool) {
         let ts = st(27.0, 720.0);
         let cy = 50.0;
@@ -248,9 +365,21 @@ impl Settings {
             c.text(&mut self.text, x0, cy, "Wyniki wyszukiwania", &ts, FG);
             return;
         }
-        let mut x = x0;
+        // back to the page before (Alt+Left, Backspace), dim when there is none
+        let can = self.can_back();
+        let hov = can && self.hit(x0, cy - 17.0, 34.0, 34.0, Hit::A(Act::Back));
+        c.rrect(x0, cy - 17.0, 34.0, 34.0, 10.0, WHITE.alpha(if hov { 0.13 } else if can { 0.07 } else { 0.03 }));
+        gl(c, &mut self.text, x0 + 16.5, cy, "chevron-left", 18.0, if can { FG } else { FAINT.alpha(0.45) });
+        let mut x = x0 + 48.0;
+        // a narrow window: smaller letters before the page's own name is cut
+        let mut ts = ts;
         if let Some(par) = self.page.parent() {
             let pt = par.title();
+            let need = self.text.width(pt, &ts) + self.text.width(self.page.title(), &ts);
+            let room = x0 + cw - x - 44.0;
+            if need > room {
+                ts = st((26.0 * room / need).max(17.0), 720.0);
+            }
             let w = self.text.width(pt, &ts);
             let hov = self.hit(x - 4.0, cy - 20.0, w + 8.0, 40.0, Hit::A(Act::Nav(par)));
             c.text(&mut self.text, x, cy, pt, &ts, if hov { FG2 } else { MUTED });
@@ -283,19 +412,20 @@ impl Settings {
             }
         }
         // the account
-        let (ax, ay) = (sx + 10.0, 46.0);
-        let hov = self.hit(ax, ay, sw - 20.0, 54.0, Hit::A(Act::Nav(Page::Accounts)));
-        if hov || self.page == Page::Accounts {
-            c.rrect(ax, ay, sw - 20.0, 54.0, 12.0, WHITE.alpha(if self.page == Page::Accounts { 0.09 } else { 0.05 }));
+        let (ax, ay) = (sx + 10.0, 42.0);
+        let on = self.page == Page::Accounts;
+        let hov = self.hit(ax, ay, sw - 20.0, 48.0, Hit::A(Act::Nav(Page::Accounts)));
+        if hov || on {
+            c.rrect(ax, ay, sw - 20.0, 48.0, 12.0, WHITE.alpha(if on { 0.12 } else { 0.05 }));
         }
-        self.avatar(c, ax + 8.0, ay + 7.0, 40.0);
+        self.avatar(c, ax + 6.0, ay + 6.0, 36.0);
         let name = self.d.user.1.clone();
-        let ns = st(14.0, 650.0);
-        let n = crate::bar::elide(&mut self.text, &name, &ns, sw - 90.0);
-        c.text(&mut self.text, ax + 58.0, ay + 20.0, &n, &ns, FG);
-        c.text(&mut self.text, ax + 58.0, ay + 38.0, "Konto lokalne", &st(11.5, 500.0), MUTED);
+        let ns = st(14.5, 650.0);
+        let n = crate::bar::elide(&mut self.text, &name, &ns, sw - 84.0);
+        c.text(&mut self.text, ax + 52.0, ay + 16.5, &n, &ns, FG);
+        c.text(&mut self.text, ax + 52.0, ay + 34.0, "Konto lokalne", &st(12.0, 500.0), MUTED);
         // search
-        let (fx, fy, fw, fh) = (sx + 12.0, 112.0, sw - 24.0, 34.0);
+        let (fx, fy, fw, fh) = (sx + 12.0, 96.0, sw - 24.0, 34.0);
         let on = self.field == Some(Fid::Search);
         c.rrect(fx, fy, fw, fh, 10.0, WHITE.alpha(if on { 0.11 } else { 0.07 }));
         if on {
@@ -303,34 +433,57 @@ impl Settings {
         }
         gl(c, &mut self.text, fx + 18.0, fy + fh / 2.0, "search", 15.0, MUTED);
         self.hit(fx, fy, fw, fh, Hit::Field(Fid::Search));
-        let fs = st(13.0, 500.0);
+        let fs = st(14.0, 500.0);
         self.search.paint(c, &mut self.text, fx + 34.0, fy, fw - 44.0, fh, &fs, FG, "Znajdź ustawienie", on, false);
-        // categories
-        let mut y = 160.0;
+        // the pages in their groups; whole rows only, scrolled when the window is low
+        let (top, bottom) = (140.0, sy + sh - 6.0);
+        const RH: f32 = 34.0;
+        const GAP: f32 = 10.0;
+        const ICON: u32 = 26;
         let cur = self.page.top();
         let searching = !self.search.text.trim().is_empty();
-        let ls = st(13.5, 500.0);
-        let lsb = st(13.5, 620.0);
-        for p in SIDEBAR {
-            if y + 38.0 > sy + sh {
-                break;
+        // each page's row and its y in the list
+        let mut rows: Vec<(Page, f32)> = Vec::new();
+        let mut total = 0.0;
+        for (i, ps) in SIDEBAR.iter().enumerate() {
+            total += if i > 0 { GAP } else { 0.0 };
+            for p in *ps {
+                rows.push((*p, total));
+                total += RH;
+            }
+        }
+        self.side_max = (total - (bottom - top)).max(0.0);
+        if std::mem::take(&mut self.side_follow) {
+            if let Some((_, y)) = rows.iter().find(|r| r.0 == cur) {
+                self.side_scroll = self.side_scroll.clamp((y + RH - (bottom - top)).max(0.0), *y);
+            }
+        }
+        self.side_scroll = self.side_scroll.clamp(0.0, self.side_max);
+        let ls = st(14.5, 520.0);
+        let lsb = st(14.5, 660.0);
+        for (p, y) in rows {
+            let y = (top - self.side_scroll + y).round();
+            if y < top - 1.0 || y + RH > bottom + 1.0 {
+                continue;
             }
             let sel = p == cur && !searching;
-            let hov = self.hit(sx + 8.0, y, sw - 16.0, 38.0, Hit::A(Act::Nav(p)));
-            if sel {
-                c.rrect(sx + 8.0, y + 1.0, sw - 16.0, 36.0, 9.0, WHITE.alpha(0.10));
-                c.rrect(sx + 10.0, y + 11.0, 3.0, 16.0, 1.5, crate::theme::accent());
-            } else if hov {
-                c.rrect(sx + 8.0, y + 1.0, sw - 16.0, 36.0, 9.0, WHITE.alpha(0.05));
+            let hov = self.hit(sx + 8.0, y, sw - 16.0, RH, Hit::A(Act::Nav(p)));
+            if sel || hov {
+                c.rrect(sx + 10.0, y + 0.5, sw - 20.0, RH - 1.0, 9.0, WHITE.alpha(if sel { 0.14 } else { 0.06 }));
             }
-            let tint = p.tint();
-            let (tx, ty) = (sx + 22.0, y + 6.0);
-            if let Some(path) = crate::gfx::rrect_path(tx, ty, 26.0, 26.0, 7.5) {
-                crate::desktop::fill_lin(c, &path, (tx, ty), (tx, ty + 26.0), &[(0.0, tint.mix(WHITE, 0.18)), (1.0, tint.mix(Rgba(0.0, 0.0, 0.0, 1.0), 0.12))]);
+            if let Some(pm) = self.art.tile(p, ICON) {
+                crate::img::draw(c, &pm, sx + 17.0, y + 4.0, ICON as f32, ICON as f32, 0.0, false, 1.0);
             }
-            gl(c, &mut self.text, tx + 13.0, ty + 13.0, p.icon(), 15.0, WHITE);
-            c.text(&mut self.text, sx + 60.0, y + 19.0, p.title(), if sel { &lsb } else { &ls }, FG);
-            y += 38.0;
+            c.text(&mut self.text, sx + 54.0, y + RH / 2.0, p.title(), if sel { &lsb } else { &ls }, FG);
+            // something waits there: an update
+            if p == Page::Updates && (self.d.mistver.as_ref().is_some_and(|v| v.outdated()) || matches!(&self.d.updates, Some(Ok(v)) if !v.is_empty())) {
+                c.rrect(sx + sw - 30.0, y + RH / 2.0 - 4.0, 8.0, 8.0, 4.0, crate::theme::accent());
+            }
+        }
+        if self.side_max > 0.5 {
+            let th = bottom - top;
+            let tbh = (th * th / total).max(30.0);
+            c.rrect(sx + sw - 7.0, top + self.side_scroll / self.side_max * (th - tbh), 3.0, tbh, 1.5, WHITE.alpha(0.24));
         }
     }
 
@@ -354,11 +507,15 @@ impl Settings {
 
     // one block at y, returns the y after it
     fn block(&mut self, c: &mut Canvas, b: &Block, x0: f32, y: f32, cw: f32) -> f32 {
-        let vis = |y0: f32, h: f32, wh: f32| y0 + h > HEAD - 4.0 && y0 < wh;
+        let head = HEAD + self.pin;
+        let vis = |y0: f32, h: f32, wh: f32| y0 + h > head - 4.0 && y0 < wh;
         let wh = self.h;
         match b {
             Block::Caption(s) => {
                 let y = y + 14.0;
+                if self.focus_row.as_ref().is_some_and(|f| f.0 == *s) {
+                    self.focus_y = Some(y + 12.0);
+                }
                 if vis(y, 30.0, wh) {
                     c.text(&mut self.text, x0 + 2.0, y + 12.0, s, &st(14.0, 650.0), FG);
                 }
@@ -379,6 +536,11 @@ impl Settings {
             Block::Card(rows) => {
                 let hs: Vec<f32> = rows.iter().map(|r| self.row_h(r, cw)).collect();
                 let total: f32 = hs.iter().sum();
+                if let Some(f) = &self.focus_row {
+                    if let Some(i) = rows.iter().position(|r| r.title == f.0) {
+                        self.focus_y = Some(y + hs[..i].iter().sum::<f32>() + hs[i] / 2.0);
+                    }
+                }
                 if vis(y, total, wh) {
                     c.rrect(x0, y, cw, total, 12.0, WHITE.alpha(0.05));
                     stroke_rrect(c, x0, y, cw, total, 12.0, HAIR);
@@ -396,7 +558,8 @@ impl Settings {
                 y + total + 10.0
             }
             Block::Hero { pic, initials, title, lines, act } => {
-                let h = 156.0;
+                // without a picture it is only a status line
+                let h = if pic.is_empty() && initials.is_empty() { 92.0 } else { 156.0 };
                 if vis(y, h, wh) {
                     // a soft accent glow under the card
                     let a = crate::theme::accent();
@@ -494,118 +657,9 @@ impl Settings {
                 }
                 y + h + 10.0
             }
-            Block::DeskPreview => {
-                // the desktop in small: the wallpaper, the date + clock as set, the cards in their places
-                let (pw, ph) = (cw, (cw * 0.39).round().min(330.0));
-                if vis(y, ph, wh) {
-                    let (pic, _) = self.wall_now();
-                    match self.thumb(&pic, 960) {
-                        Some(pm) => crate::img::draw(c, &pm, x0, y, pw, ph, 14.0, true, 1.0),
-                        None => {
-                            if let Some(p) = crate::gfx::rrect_path(x0, y, pw, ph, 14.0) {
-                                crate::desktop::fill_lin(c, &p, (x0, y), (x0 + pw, y + ph), &[(0.0, Rgba::hex("#26324a")), (1.0, Rgba::hex("#141a26"))]);
-                            }
-                        }
-                    }
-                    if let Some(p) = crate::gfx::rrect_path(x0, y, pw, ph, 14.0) {
-                        crate::desktop::fill_lin(c, &p, (x0, y), (x0, y + ph), &[(0.0, Rgba(0.0, 0.0, 0.0, 0.1)), (1.0, Rgba(0.0, 0.0, 0.0, 0.35))]);
-                    }
-                    stroke_rrect(c, x0, y, pw, ph, 14.0, WHITE.alpha(0.14));
-                    // one scale for all: the date, the clock and the cards fit the preview's height
-                    let k = (pw / 1920.0 * 1.6).min((ph - 52.0) / 600.0);
-                    let mid = x0 + pw / 2.0;
-                    let mut ty = y + 26.0;
-                    if self.cfg.s("desk", "date") != "hide" {
-                        let ds = st((22.0 * k).max(9.0), 600.0);
-                        const DAYS: [&str; 7] = ["Niedziela", "Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota"];
-                        let tm = crate::data::local(crate::data::now());
-                        let s = if self.cfg.s("desk", "date") == "short" { format!("{}, {}.{:02}", crate::data::DAYS_SHORT[tm.tm_wday as usize], tm.tm_mday, tm.tm_mon + 1) } else { format!("{}, {} {}", DAYS[tm.tm_wday as usize], tm.tm_mday, crate::data::MONTHS_GEN[tm.tm_mon as usize]) };
-                        let w = self.text.width(&s, &ds);
-                        c.text(&mut self.text, mid - w / 2.0, ty, &s, &ds, WHITE.alpha(0.8));
-                        ty += (22.0 * k).max(9.0) * 1.3;
-                    }
-                    let csz = match self.cfg.s("desk", "clock").as_str() {
-                        "small" => 96.0,
-                        "hide" => 0.0,
-                        _ => 150.0,
-                    } * k;
-                    if csz > 0.0 {
-                        let wght = match self.cfg.s("desk", "clockw").as_str() {
-                            "thin" => 250.0,
-                            "bold" => 800.0,
-                            _ => 620.0,
-                        };
-                        let col = crate::desktop::clock_colour(&self.cfg.s("desk", "clockc"));
-                        let col = col.alpha(col.3 * match self.cfg.s("desk", "clocka").as_str() { "soft" => 0.62, "ghost" => 0.34, _ => 1.0 });
-                        let cs = st(csz, wght).spaced(-4.0 * k).tnum();
-                        let s = crate::desktop::clock_str(crate::data::now(), self.cfg.s("desk", "h12") == "12");
-                        let w = self.text.width(&s, &cs);
-                        c.text(&mut self.text, mid - w / 2.0, ty + csz * 0.38, &s, &cs, col);
-                        ty += csz * 0.9;
-                    }
-                    if self.cfg.s("desk", "sun") != "hide" {
-                        c.rrect(mid - 40.0, ty + 4.0, 80.0, 1.0, 0.0, WHITE.alpha(0.3));
-                        c.rrect(mid - 12.5, ty + 2.0, 5.0, 5.0, 2.5, WHITE);
-                    }
-                    // the cards: a click opens that widget's page, the arrows move it, the cross takes it off
-                    let shown = self.cfg.shown();
-                    let ch = (312.0 * k).round();
-                    let unit = 308.0 * k;
-                    let gap = 16.0 * k;
-                    let wfor = |s: &str| if s == "weather" { 548.0 * k } else { unit };
-                    let row_w: f32 = shown.iter().map(|s| wfor(s)).sum::<f32>() + gap * (shown.len() as f32 - 1.0).max(0.0);
-                    let mut sx = mid - row_w / 2.0;
-                    let sy = (ty + 22.0 * k + 10.0).max(y + ph - ch - 22.0).min(y + ph - ch - 14.0);
-                    if shown.is_empty() {
-                        let ns = st(12.0, 550.0);
-                        let w = self.text.width("Bez kart", &ns);
-                        c.text(&mut self.text, mid - w / 2.0, y + ph - 40.0, "Bez kart", &ns, WHITE.alpha(0.6));
-                    }
-                    let tint = crate::desktop::glass_tint(&self.cfg) + 0.1;
-                    let glow = match self.cfg.s("desk", "glow").as_str() { "off" => 0.0, "soft" => 0.12, "strong" => 0.42, _ => 0.24 };
-                    let last = shown.len().saturating_sub(1);
-                    for (i, s) in shown.iter().enumerate() {
-                        let Some(key) = crate::desktop::WIDGETS.iter().find(|w| w.0 == s).map(|w| w.0) else { continue };
-                        let w = wfor(s);
-                        let hot = self.hit(sx, sy, w, ch, Hit::A(Act::Nav(Page::Widget(key))));
-                        let wc = crate::desktop::widget_color(key);
-                        c.rrect(sx, sy, w, ch, 12.0, Rgba(0.04, 0.06, 0.1, if hot { tint + 0.12 } else { tint }));
-                        if glow > 0.0 {
-                            if let Some(p) = crate::gfx::rrect_path(sx, sy, w, ch, 12.0) {
-                                crate::desktop::fill_lin(c, &p, (sx, sy), (sx, sy + ch), &[(0.0, wc.alpha(glow)), (0.75, wc.alpha(0.0))]);
-                            }
-                        }
-                        stroke_rrect(c, sx, sy, w, ch, 12.0, WHITE.alpha(if hot { 0.5 } else { 0.22 }));
-                        let icx = sx + w / 2.0;
-                        let icy = sy + ch / 2.0 - 12.0;
-                        let ir = if ch >= 90.0 { 18.0 } else { 13.0 };
-                        c.rrect(icx - ir, icy - ir, ir * 2.0, ir * 2.0, ir, wc.alpha(0.9));
-                        c.icon(&mut self.text, icx, icy, crate::desktop::widget_icon(key), ir, WHITE);
-                        let ns = st(12.5, 650.0);
-                        let name = crate::desktop::widget_name(key);
-                        let nw = self.text.width(name, &ns);
-                        c.text(&mut self.text, icx - nw / 2.0, sy + ch / 2.0 + 16.0, name, &ns, FG);
-                        if hot {
-                            let hs = st(10.5, 560.0);
-                            let hw = self.text.width("Ustawienia", &hs);
-                            c.text(&mut self.text, icx - hw / 2.0, sy + ch / 2.0 + 33.0, "Ustawienia", &hs, FG2);
-                        }
-                        // a small window: the cards have no room for buttons (the tiles below still do it all)
-                        let room = ch >= 90.0;
-                        if room {
-                            self.mini(c, sx + w - 16.0, sy + 16.0, "x", Act::WidgetShow(key, false));
-                        }
-                        if room && i > 0 {
-                            self.mini(c, sx + 16.0, icy, "chevron-left", Act::DeskSlot(i - 1, key));
-                        }
-                        if room && i < last {
-                            self.mini(c, sx + w - 16.0, icy, "chevron-right", Act::DeskSlot(i + 1, key));
-                        }
-                        sx += w + gap;
-                    }
-                }
-                y + ph + 14.0
-            }
+            Block::Presets => self.presets_block(c, x0, y, cw),
+            Block::LockPresets => self.lock_presets_block(c, x0, y, cw),
+            Block::Sets => self.sets_block(c, x0, y, cw),
             Block::Gallery { title, hint, items } => {
                 let y = y + 14.0;
                 if vis(y, 30.0, wh) {
@@ -647,15 +701,6 @@ impl Settings {
         }
     }
 
-    // a small round button on a card of the desktop preview
-    fn mini(&mut self, c: &mut Canvas, cx: f32, cy: f32, icon: &str, a: Act) {
-        let hov = self.hit(cx - 12.0, cy - 12.0, 24.0, 24.0, Hit::A(a));
-        if hov {
-            c.rrect(cx - 10.0, cy - 10.0, 20.0, 20.0, 10.0, WHITE.alpha(0.24));
-        }
-        gl(c, &mut self.text, cx, cy, icon, 13.0, if hov { WHITE } else { WHITE.alpha(0.5) });
-    }
-
     // a widget to pick: the tile adds it to the desktop or takes it off, the gear opens its settings
     fn widget_tile(&mut self, c: &mut Canvas, k: &'static str, on: bool, x: f32, y: f32, w: f32, h: f32) {
         let a = crate::theme::accent();
@@ -684,12 +729,14 @@ impl Settings {
         gl(c, &mut self.text, gx, gy, "settings", 14.0, if gear { FG } else if on || hov { MUTED } else { FAINT.alpha(0.3) });
     }
 
-    fn thumb(&mut self, path: &str, max: u32) -> Option<std::rc::Rc<tiny_skia::Pixmap>> {
-        if let Some(v) = self.thumbs.get(path) {
+    pub fn thumb(&mut self, path: &str, max: u32) -> Option<std::rc::Rc<tiny_skia::Pixmap>> {
+        // a tile and a preview may show the same file in two sizes
+        let key = format!("{path}#{max}");
+        if let Some(v) = self.thumbs.get(&key) {
             return v.clone();
         }
         let v = crate::img::decode_file(path, max).map(std::rc::Rc::new);
-        self.thumbs.insert(path.to_string(), v.clone());
+        self.thumbs.insert(key, v.clone());
         v
     }
 
@@ -729,10 +776,9 @@ impl Settings {
         c.rrect(x, y, w, h, 14.0, WHITE.alpha(if hov { 0.085 } else { 0.05 }));
         stroke_rrect(c, x, y, w, h, 14.0, HAIR);
         let (ix, iy) = (x + 16.0, y + 16.0);
-        if let Some(path) = crate::gfx::rrect_path(ix, iy, 32.0, 32.0, 9.0) {
-            crate::desktop::fill_lin(c, &path, (ix, iy), (ix, iy + 32.0), &[(0.0, tl.tint.mix(WHITE, 0.18)), (1.0, tl.tint.mix(Rgba(0.0, 0.0, 0.0, 1.0), 0.12))]);
+        if let Some(pm) = self.art.tile(tl.page, 34) {
+            crate::img::draw(c, &pm, ix.round(), (iy - 1.0).round(), 34.0, 34.0, 0.0, false, 1.0);
         }
-        gl(c, &mut self.text, ix + 16.0, iy + 16.0, tl.icon, 17.0, WHITE);
         gl(c, &mut self.text, x + w - 20.0, y + 32.0, "chevron-right", 15.0, if hov { FG2 } else { FAINT });
         let ts = st(14.0, 650.0);
         c.text(&mut self.text, x + 16.0, y + 66.0, &tl.title, &ts, FG);
@@ -778,19 +824,35 @@ impl Settings {
                 base - 4.0 + rows as f32 * 38.0 + 8.0
             }
             Ctl::Seg(items) if self.seg_below(items, cw) => base + 44.0,
+            Ctl::Dots(items) if dots_below(items.len(), cw) => base + 36.0,
             _ => base,
         }
     }
 
     fn row(&mut self, c: &mut Canvas, r: &Row, x0: f32, y: f32, cw: f32, h: f32) {
         // a row with a toggle is the toggle; a navigation row is a button
-        let row_act = r.act.clone().or_else(|| if let Ctl::Toggle(_, a) = &r.ctl { Some(a.clone()) } else { None });
+        let row_act = r.act.clone().or_else(|| if let Ctl::Toggle(_, a) | Ctl::Radio(_, a) = &r.ctl { Some(a.clone()) } else { None });
         let top_h = if r.sub.is_empty() { 54.0 } else { 66.0 };
         if let Some(a) = row_act {
             let hov = self.hit(x0, y, cw, h, Hit::A(a));
             if hov {
                 c.rrect(x0 + 4.0, y + 3.0, cw - 8.0, h - 6.0, 9.0, WHITE.alpha(0.04));
             }
+        }
+        // a list's row opens the list
+        let pick = if let Ctl::Pick(items) = &r.ctl { items.first().map(|i| format!("{} {:?}", r.title, i.2)) } else { None };
+        let mut pick_hot = false;
+        if let Some(k) = &pick {
+            pick_hot = self.hit(x0, y, cw, h, Hit::Pick(k.clone()));
+            if pick_hot {
+                c.rrect(x0 + 4.0, y + 3.0, cw - 8.0, h - 6.0, 9.0, WHITE.alpha(0.04));
+            }
+        }
+        // the row a search opened, or the result the arrow keys are on
+        if r.lit || self.focus_row.as_ref().is_some_and(|f| f.0 == r.title) {
+            let a = crate::theme::accent();
+            c.rrect(x0 + 4.0, y + 3.0, cw - 8.0, h - 6.0, 9.0, a.alpha(0.20));
+            stroke_rrect(c, x0 + 4.0, y + 3.0, cw - 8.0, h - 6.0, 9.0, a.alpha(0.7));
         }
         let cy = y + top_h / 2.0;
         // icon
@@ -858,6 +920,31 @@ impl Settings {
                     self.seg(c, xr - w, cy, items);
                 }
             }
+            Ctl::Pick(items) => {
+                let s = st(13.0, 560.0);
+                let w = self.ctl_w(&r.ctl, cw);
+                let (x, bh) = (xr - w, 32.0);
+                let open = pick.is_some() && self.menu == pick;
+                c.rrect(x, cy - 16.0, w, bh, 8.0, WHITE.alpha(if pick_hot || open { 0.15 } else { 0.09 }));
+                stroke_rrect(c, x, cy - 16.0, w, bh, 8.0, if open { crate::theme::accent().alpha(0.75) } else { WHITE.alpha(0.07) });
+                let l = items.iter().find(|i| i.1).map(|i| i.0.as_str()).unwrap_or("Wybierz");
+                let l = crate::bar::elide(&mut self.text, l, &s, w - 44.0);
+                c.text(&mut self.text, x + 14.0, cy, &l, &s, FG);
+                gl(c, &mut self.text, xr - 16.0, cy, "selector", 15.0, MUTED);
+                if open {
+                    self.menu_at = (x, cy - 16.0, w, bh);
+                    self.menu_items = items.clone();
+                }
+            }
+            Ctl::Radio(on, _) => {
+                let (x, a) = (xr - 20.0, crate::theme::accent());
+                if *on {
+                    c.rrect(x, cy - 10.0, 20.0, 20.0, 10.0, a);
+                    c.rrect(x + 6.0, cy - 4.0, 8.0, 8.0, 4.0, WHITE);
+                } else {
+                    stroke_rrect(c, x + 0.5, cy - 9.5, 19.0, 19.0, 9.5, WHITE.alpha(0.38));
+                }
+            }
             Ctl::Chips(items) => {
                 let (_, pos) = self.chips_layout(items, cw - 56.0 - 20.0);
                 let ws = self.chips_w(items);
@@ -879,19 +966,40 @@ impl Settings {
                 }
             }
             Ctl::Dots(items) => {
-                let mut x = xr - items.len() as f32 * 32.0 + 6.0;
-                if let Some(cur) = items.iter().find(|i| i.2) {
-                    right_text(c, &mut self.text, x - 14.0, cy, &cur.1, &st(13.0, 500.0), FG2);
+                let below = dots_below(items.len(), cw);
+                let mut x = if below { x0 + 54.0 } else { xr - items.len() as f32 * 32.0 + 6.0 };
+                // the pointer's dot names itself, else the chosen one
+                let hot = items.iter().find(|i| self.hover == Some(Hit::A(i.3.clone())));
+                if let Some(cur) = hot.or(items.iter().find(|i| i.2)) {
+                    let nx = if below { xr } else { x - 14.0 };
+                    right_text(c, &mut self.text, nx, cy, &cur.1, &st(13.0, 500.0), FG2);
                 }
+                let cy = if below { y + top_h + 12.0 } else { cy };
                 for (col, _, on, act) in items {
                     let hov = self.hit(x - 3.0, cy - 16.0, 32.0, 32.0, Hit::A(act.clone()));
                     if *on || hov {
                         stroke_rrect(c, x - 1.0, cy - 14.0, 28.0, 28.0, 14.0, WHITE.alpha(if *on { 0.9 } else { 0.35 }));
                     }
-                    c.rrect(x + 3.0, cy - 10.0, 20.0, 20.0, 10.0, col.alpha(1.0));
+                    if col.3 > 0.0 {
+                        c.rrect(x + 3.0, cy - 10.0, 20.0, 20.0, 10.0, col.alpha(1.0 / col.3));
+                        // a dark one on the dark window
+                        if col.0.max(col.1).max(col.2) < 0.35 {
+                            stroke_rrect(c, x + 3.0, cy - 10.0, 20.0, 20.0, 10.0, WHITE.alpha(0.3));
+                        }
+                    } else if let Some(p) = crate::gfx::rrect_path(x + 3.0, cy - 10.0, 20.0, 20.0, 10.0) {
+                        // no colour of its own: each card's (four of them), or a colour to mix (all of them)
+                        let own = col.3 < 0.0;
+                        let hs = if own { ["#ff5f57", "#ffb340", "#30d158", "#0a84ff", "#bf5af2"] } else { ["#32ade6", "#30d158", "#30d158", "#ff9f0a", "#ff9f0a"] };
+                        let stops: Vec<(f32, Rgba)> = hs.iter().enumerate().map(|(i, h)| (i as f32 / 4.0, Rgba::hex(h))).collect();
+                        crate::desktop::fill_lin(c, &p, (x + 5.0, cy - 8.0), (x + 21.0, cy + 8.0), &stops);
+                        if own {
+                            c.icon(&mut self.text, x + 13.0, cy, "plus", 13.0, WHITE);
+                        }
+                    }
                     x += 32.0;
                 }
             }
+            Ctl::Num(sl, v, label) => self.num_ctl(c, *sl, *v, label, xr, cy, cw),
             Ctl::Slider(v, sl, muted, mute_act) => {
                 let pct = format!("{}%", (v * 100.0).round() as i32);
                 let ps = st(12.5, 560.0).tnum();
@@ -919,6 +1027,8 @@ impl Settings {
             }
             Ctl::Field(f, ph) => {
                 let fw = (cw * 0.42).clamp(200.0, 340.0);
+                // a name is saved with the button beside it too
+                let xr = if *f == Fid::SetName { xr - self.save_button(c, xr, cy) - 8.0 } else { xr };
                 let (fx, fy, fh) = (xr - fw, cy - 16.0, 32.0);
                 let on = self.field == Some(*f);
                 c.rrect(fx, fy, fw, fh, 8.0, WHITE.alpha(if on { 0.11 } else { 0.07 }));
@@ -971,7 +1081,9 @@ impl Settings {
         match ctl {
             Ctl::None | Ctl::Chips(_) => 0.0,
             Ctl::Text(s) => self.text.width(s, &st(13.0, 500.0)).min(cw * 0.55),
-            Ctl::Chev => 20.0,
+            Ctl::Chev | Ctl::Radio(..) => 20.0,
+            // as wide as its longest entry, so it does not change size with the choice
+            Ctl::Pick(items) => (items.iter().map(|i| self.text.width(&i.0, &bs)).fold(0.0, f32::max) + 48.0).clamp(110.0, (cw * 0.5).max(110.0)),
             Ctl::Toggle(..) => 92.0,
             Ctl::Button(l, ..) => self.text.width(l, &bs) + 30.0,
             Ctl::Buttons(v) => v.iter().map(|(l, ..)| self.text.width(l, &bs) + 38.0).sum(),
@@ -982,8 +1094,11 @@ impl Settings {
                     self.seg_w(items)
                 }
             }
-            Ctl::Dots(items) => items.len() as f32 * 32.0 + 100.0,
+            Ctl::Dots(items) if dots_below(items.len(), cw) => 110.0,
+            Ctl::Dots(items) => items.len() as f32 * 32.0 + 130.0,
+            Ctl::Num(..) => (cw * 0.36).clamp(120.0, 300.0) + 74.0,
             Ctl::Slider(..) => (cw * 0.32).clamp(140.0, 260.0) + 58.0 + 44.0,
+            Ctl::Field(Fid::SetName, _) => (cw * 0.42).clamp(200.0, 340.0) + 90.0,
             Ctl::Field(..) => (cw * 0.42).clamp(200.0, 340.0),
             Ctl::Bar(..) => (cw * 0.26).clamp(120.0, 220.0) + 56.0,
             Ctl::Keys(caps) => caps.iter().map(|k| (self.text.width(k, &st(12.0, 620.0)) + 18.0).max(28.0) + 6.0).sum(),
@@ -991,7 +1106,7 @@ impl Settings {
     }
 
     // a button with its right edge at xr, centred on cy; returns its width
-    fn button(&mut self, c: &mut Canvas, xr: f32, cy: f32, label: &str, a: Act, k: Btn) -> f32 {
+    pub fn button(&mut self, c: &mut Canvas, xr: f32, cy: f32, label: &str, a: Act, k: Btn) -> f32 {
         let bs = st(13.0, 560.0);
         let w = self.text.width(label, &bs) + 30.0;
         let (x, y, h) = (xr - w, cy - 16.0, 32.0);
@@ -1012,7 +1127,7 @@ impl Settings {
     }
 
     // a segmented control starting at x, centred on cy
-    fn seg(&mut self, c: &mut Canvas, x: f32, cy: f32, items: &[(String, bool, Act)]) {
+    pub fn seg(&mut self, c: &mut Canvas, x: f32, cy: f32, items: &[(String, bool, Act)]) {
         let s = st(12.5, 560.0);
         let w = self.seg_w(items);
         c.rrect(x, cy - 16.0, w, 32.0, 9.0, WHITE.alpha(0.06));

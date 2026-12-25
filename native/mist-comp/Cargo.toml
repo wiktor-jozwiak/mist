@@ -1,6 +1,6 @@
 [package]
 name = "mist-comp"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
@@ -16,6 +16,8 @@ serde_json = "1"
 swash = "0.2"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 libc = "0.2"
+# _NET_ACTIVE_WINDOW (src/xactive.rs); the version Smithay uses
+x11rb = { version = "0.13", default-features = false }
 # Hyprland protocols Smithay does not have (protocols/*.xml): window capture, global shortcuts
 wayland-scanner = "0.31"
 wayland-backend = "0.3"

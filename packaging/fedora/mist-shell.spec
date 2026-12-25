@@ -23,7 +23,7 @@ BuildRequires:  pam-devel
 Requires:       wayland mesa-libEGL mesa-libgbm libinput libseat pam
 Requires:       pipewire-pulseaudio wireplumber wl-clipboard grim slurp xdg-utils xdg-user-dirs
 Recommends:     xdg-desktop-portal-hyprland xorg-x11-server-Xwayland google-noto-emoji-fonts
-Suggests:       hyprland NetworkManager bluez kde-connect android-tools mpv-libs
+Suggests:       hyprland NetworkManager bluez kde-connect android-tools mpv-libs poppler-utils
 
 %description
 Mist: bar, dock, dynamic island, desktop widgets, panels and apps (mist-ui), live wallpapers (mist-wall),

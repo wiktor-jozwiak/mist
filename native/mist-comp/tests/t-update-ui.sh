@@ -17,9 +17,9 @@ env HOME=$H XDG_DATA_HOME= MIST_DIR= MIST_LANG=pl MIST_LATEST=9.9.9 MIST_UPDATE_
 timeout 8 sh -c "until hyprctl clients -j | jq -e '.[0].address' >/dev/null; do sleep 0.2; done" || { echo "FAIL no window"; ./cc.sh windows; ./unnest.sh >/dev/null 2>&1; rm -rf $W; exit 1; }
 sleep 1.5
 R=0; ino=$(stat -c %i $B/mist-ui-bin)
-# the window's corner; the row's button is 110 px from its right edge, 345 px down
+# the window's corner; the row's button is 110 px from its right edge, 281 px down
 eval "$(hyprctl clients -j | jq -r '.[0] | "X=\(.at[0]) Y=\(.at[1]) P=\(.address)"')"; echo "at $X,$Y"
-click() { ./cc.sh motion $((X + 1010)) $((Y + 345)) >/dev/null; ./cc.sh button left press >/dev/null; ./cc.sh button left release >/dev/null; }
+click() { ./cc.sh motion $((X + 1010)) $((Y + 281)) >/dev/null; ./cc.sh button left press >/dev/null; ./cc.sh button left release >/dev/null; }
 click
 timeout 15 sh -c "until [ -d $S.prev ] && [ -x $B/mistd ]; do sleep 0.2; done"; sleep 0.7
 [ "$(stat -c %i $B/mist-ui-bin)" != "$ino" ] && [ -x $B/mistd ] && echo "ok   Update installed the release" || { echo "FAIL nothing installed"; R=1; }

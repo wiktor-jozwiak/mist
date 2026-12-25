@@ -34,6 +34,75 @@ pub enum Face {
     Icons,
     // a fallback font for characters SF Pro lacks (FALLBACKS index)
     Fb(u8),
+    // the UI font at another width (its wdth axis, percent; a font without the axis draws as usual)
+    Wide(u8),
+    // another typeface for the desktop clock: family (ALT index) * 16 + the file of its weight
+    Alt(u8),
+}
+impl Face {
+    // drawn from the UI font's file
+    fn is_ui(self) -> bool {
+        matches!(self, Face::Ui | Face::Wide(_))
+    }
+}
+
+// the desktop clock's typefaces besides the UI font: key, the files by weight ("~" = the home directory). A variable
+// font is one file. Only families found on this system are offered (alt_faces)
+#[allow(clippy::type_complexity)]
+pub const ALT: [(&str, &[(u16, &str)]); 7] = [
+    ("rounded", &[
+        (200, "~/.local/share/fonts/SF-Pro/SF-Pro-Rounded-Thin.otf"),
+        (300, "~/.local/share/fonts/SF-Pro/SF-Pro-Rounded-Light.otf"),
+        (400, "~/.local/share/fonts/SF-Pro/SF-Pro-Rounded-Regular.otf"),
+        (500, "~/.local/share/fonts/SF-Pro/SF-Pro-Rounded-Medium.otf"),
+        (600, "~/.local/share/fonts/SF-Pro/SF-Pro-Rounded-Semibold.otf"),
+        (700, "~/.local/share/fonts/SF-Pro/SF-Pro-Rounded-Bold.otf"),
+        (900, "~/.local/share/fonts/SF-Pro/SF-Pro-Rounded-Black.otf"),
+    ]),
+    ("serif", &[
+        (100, "/usr/share/fonts/noto/NotoSerifDisplay-Thin.ttf"),
+        (300, "/usr/share/fonts/noto/NotoSerifDisplay-Light.ttf"),
+        (400, "/usr/share/fonts/noto/NotoSerifDisplay-Regular.ttf"),
+        (500, "/usr/share/fonts/noto/NotoSerifDisplay-Medium.ttf"),
+        (700, "/usr/share/fonts/noto/NotoSerifDisplay-Bold.ttf"),
+        (900, "/usr/share/fonts/noto/NotoSerifDisplay-Black.ttf"),
+    ]),
+    ("slab", &[(400, "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf"), (700, "/usr/share/fonts/liberation/LiberationSerif-Bold.ttf")]),
+    ("mono", &[
+        (100, "/usr/share/fonts/TTF/JetBrainsMono-Thin.ttf"),
+        (300, "/usr/share/fonts/TTF/JetBrainsMono-Light.ttf"),
+        (400, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf"),
+        (500, "/usr/share/fonts/TTF/JetBrainsMono-Medium.ttf"),
+        (600, "/usr/share/fonts/TTF/JetBrainsMono-SemiBold.ttf"),
+        (800, "/usr/share/fonts/TTF/JetBrainsMono-ExtraBold.ttf"),
+    ]),
+    ("segoe", &[(400, "~/.local/share/fonts/SegUIVar.ttf")]),
+    ("cantarell", &[(400, "/usr/share/fonts/cantarell/Cantarell-VF.otf")]),
+    ("inter", &[(400, "/usr/share/fonts/inter/InterVariable.ttf")]),
+];
+fn alt_path(p: &str) -> String {
+    match p.strip_prefix('~') {
+        Some(r) => format!("{}{r}", std::env::var("HOME").unwrap_or_default()),
+        None => p.to_string(),
+    }
+}
+// the families of ALT this system has
+#[allow(dead_code)]
+pub fn alt_faces() -> Vec<&'static str> {
+    ALT.iter().filter(|f| f.1.iter().any(|(_, p)| std::path::Path::new(&alt_path(p)).is_file())).map(|f| f.0).collect()
+}
+// the face of a clock typeface at a weight: the family's nearest file, the UI font for "sf" or a family that is not
+// installed; "condensed" and "wide" are the UI font's own width axis
+#[allow(dead_code)]
+pub fn clock_face(key: &str, weight: f32) -> Face {
+    match key {
+        "condensed" => return Face::Wide(60),
+        "wide" => return Face::Wide(140),
+        _ => {}
+    }
+    let Some(i) = ALT.iter().position(|f| f.0 == key) else { return Face::Ui };
+    let near = ALT[i].1.iter().enumerate().filter(|(_, (_, p))| std::path::Path::new(&alt_path(p)).is_file()).min_by_key(|(_, (w, _))| (*w as f32 - weight).abs() as i32);
+    near.map(|(n, _)| Face::Alt((i * 16 + n) as u8)).unwrap_or(Face::Ui)
 }
 
 // what Qt's font fallback would find on this system: colour emoji, symbols, Latin / Greek / Cyrillic, CJK
@@ -69,6 +138,11 @@ impl Style {
     }
     pub fn tnum(mut self) -> Style {
         self.tnum = true;
+        self
+    }
+    #[allow(dead_code)]
+    pub fn face(mut self, f: Face) -> Style {
+        self.face = f;
         self
     }
     pub fn verbatim(mut self) -> Style {
@@ -123,6 +197,7 @@ pub struct Text {
     icons: &'static [u8],
     fb: Vec<Option<&'static [u8]>>, // mapped on first use
     fb_tried: Vec<bool>,
+    alt: HashMap<u8, Option<&'static [u8]>>, // the clock's typefaces, mapped on first use
     scale: ScaleContext,
     shape: ShapeContext,
     cache: HashMap<(Face, u16, u32, u32, u8), Glyph>,
@@ -178,11 +253,12 @@ impl Text {
         let icons_path = dir.map(|d| format!("{d}/tabler-icons.ttf")).unwrap_or_else(|| crate::paths::mist_path("native/assets/tabler-icons.ttf"));
         let icons = Mapped::open(&icons_path).or_else(|| Mapped::open(ICON_FONT))?;
         let (ui, icons) = (ui.bytes(), icons.bytes());
-        Some(Text { ui, icons, fb: vec![None; FALLBACKS.len()], fb_tried: vec![false; FALLBACKS.len()], scale: ScaleContext::new(), shape: ShapeContext::new(), cache: HashMap::new(), shaped: HashMap::new(), lang_gen: crate::i18n::generation() })
+        Some(Text { ui, icons, fb: vec![None; FALLBACKS.len()], fb_tried: vec![false; FALLBACKS.len()], alt: HashMap::new(), scale: ScaleContext::new(), shape: ShapeContext::new(), cache: HashMap::new(), shaped: HashMap::new(), lang_gen: crate::i18n::generation() })
     }
     fn font(&self, f: Face) -> FontRef<'static> {
         match f {
-            Face::Ui => FontRef::from_index(self.ui, 0).unwrap(),
+            Face::Ui | Face::Wide(_) => FontRef::from_index(self.ui, 0).unwrap(),
+            Face::Alt(i) => self.alt.get(&i).copied().flatten().and_then(|b| FontRef::from_index(b, 0)).unwrap_or(FontRef::from_index(self.ui, 0).unwrap()),
             Face::Icons => FontRef::from_index(self.icons, 0).unwrap(),
             Face::Fb(i) => FontRef::from_index(self.fb[i as usize].unwrap_or(self.ui), 0).unwrap_or(FontRef::from_index(self.ui, 0).unwrap()),
         }
@@ -199,8 +275,14 @@ impl Text {
         if base == Face::Icons || ch.is_control() || ch == ' ' {
             return base;
         }
+        if let Face::Alt(i) = base {
+            self.alt.entry(i).or_insert_with(|| ALT.get(i as usize / 16).and_then(|f| f.1.get(i as usize % 16)).and_then(|f| Mapped::open(&alt_path(f.1))).map(|m| m.bytes()));
+            if self.font(base).charmap().map(ch) != 0 {
+                return base;
+            }
+        }
         if self.font(Face::Ui).charmap().map(ch) != 0 {
-            return Face::Ui;
+            return if base.is_ui() { base } else { Face::Ui };
         }
         // variation selectors / joiners stay with what precedes them
         if matches!(ch as u32, 0xFE00..=0xFE0F | 0x200D | 0x20E3 | 0x1F3FB..=0x1F3FF) {
@@ -216,8 +298,8 @@ impl Text {
         Face::Ui
     }
     // Txt.qml: wght = w, opsz = clamp(size, 8, 36)
-    fn vars(st: &Style) -> [(&'static str, f32); 2] {
-        [("wght", st.weight), ("opsz", st.size.clamp(8.0, 36.0))]
+    fn vars(face: Face, st: &Style) -> [(&'static str, f32); 3] {
+        [("wght", st.weight), ("opsz", st.size.clamp(8.0, 36.0)), ("wdth", if let Face::Wide(w) = face { w as f32 } else { 100.0 })]
     }
 
     pub fn shape(&mut self, s: &str, st: &Style) -> std::rc::Rc<Shaped> {
@@ -237,7 +319,7 @@ impl Text {
         // the UI language (i18n.rs): only on a miss, so a cached string costs nothing
         let tr = if st.face == Face::Icons || st.verbatim { std::borrow::Cow::Borrowed(s) } else { crate::i18n::tr(s) };
         let s: &str = &tr;
-        let vars = Self::vars(st);
+        let vars = Self::vars(st.face, st);
         // runs of one face each
         let mut runs: Vec<(Face, String)> = Vec::new();
         let mut prev = st.face;
@@ -260,10 +342,10 @@ impl Text {
         for (f, rs) in &runs {
             let font = self.font(*f);
             let mut b = self.shape.builder(font).size(px);
-            if *f == Face::Ui {
+            if f.is_ui() || matches!(f, Face::Alt(_)) {
                 b = b.variations(vars.iter().copied());
             }
-            if st.tnum && *f == Face::Ui {
+            if st.tnum && (f.is_ui() || matches!(f, Face::Alt(_))) {
                 b = b.features(tn.iter().copied());
             }
             let mut sh = b.build();
@@ -276,8 +358,8 @@ impl Text {
                 }
             });
         }
-        let font = self.font(if st.face == Face::Icons { Face::Icons } else { Face::Ui });
-        let coords: Vec<i16> = if st.face == Face::Ui { font.variations().normalized_coords(vars.iter().copied()).collect() } else { Vec::new() };
+        let font = self.font(if matches!(st.face, Face::Icons | Face::Alt(_)) { st.face } else { Face::Ui });
+        let coords: Vec<i16> = if st.face != Face::Icons { font.variations().normalized_coords(vars.iter().copied()).collect() } else { Vec::new() };
         let m = font.metrics(&coords).scale(px);
         let r = std::rc::Rc::new(Shaped { glyphs, faces, width: x, ascent: m.ascent, descent: m.descent });
         self.shaped.insert(key, r.clone());
@@ -311,9 +393,9 @@ impl Text {
                 self.cache.clear();
             }
             let font = self.font(face);
-            let vars = Self::vars(st);
+            let vars = Self::vars(face, st);
             let mut b = self.scale.builder(font).size(px).hint(false);
-            if face == Face::Ui {
+            if face.is_ui() || matches!(face, Face::Alt(_)) {
                 b = b.variations(vars.iter().copied());
             }
             let mut sc = b.build();

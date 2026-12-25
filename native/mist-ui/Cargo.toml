@@ -1,6 +1,6 @@
 [package]
 name = "mist-ui"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -24,4 +24,4 @@ serde_json = "1"
 libc = "0.2"
 calloop-wayland-source = "0.4"
 resvg = { version = "0.45", default-features = false }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }

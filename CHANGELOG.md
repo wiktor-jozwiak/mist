@@ -4,6 +4,79 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+Ten new apps, a desktop and a lock screen you can arrange down to the detail, rebuilt Settings, and a quieter bar and
+island. X11 games under Wine and Proton take clicks again on mist-comp.
+
+### Added
+
+**Apps** (each with its icon and launcher)
+- Mist Photos: zoom, rotate and the folder's other pictures; drop a file on the window to open it.
+- Mist Documents: PDF files, page by page (needs `poppler`).
+- Mist Markup: arrows, frames, pen, text, blur, cover and crop; the original is never overwritten. The screenshot
+  thumbnail opens it (before: Swash).
+- Mist Notes: plain text; the notes in your documents folder save themselves.
+- Mist Clock: world clock, stopwatch, timer and alarms (systemd user timers).
+- Mist Calculator, and Mist System Monitor: processes, CPU and memory; it reads `/proc` only while open.
+- Mist Disk Usage, Mist Recorder (WAV, needs `parec`) and Mist Mirror (camera and photo, needs `ffmpeg`).
+
+**Desktop**
+- Up to 8 cards, free placement (drag in the preview, with guide lines), card widths and ten ready-made styles.
+- The look of the cards (background, colour, glow, accent, corners, edge, shadow, text) and of the clock (typeface,
+  size, weight, colour, fill, shadow; one line, stacked or analogue). One card can have a look of its own.
+- Settings > Desktop & widgets: a live preview that stays in sight, undo and redo, and saved sets of the whole desktop.
+
+**Lock screen**
+- Settings > Lock screen: a live preview (as locked or while typing) where the clock and the password field can be
+  dragged, ten ready-made styles and undo. It sets the clock, the date, weather, sun and your own line below it, your
+  picture, the style and size of the password field, and when each of them shows.
+- A background of its own: a picture from the disk, a wallpaper, a still of a live scene or a plain colour, with the
+  strength of the blur, colours and dimming.
+
+**Island and panels**
+- Island: the length of a running screen recording (click it to stop), a ring that counts down to an event, `+1 min` and
+  stop for the timer, and rain about to start or end in the hover card.
+- Control centre > Sound: output and input ports, and device profiles.
+
+### Changed
+- Settings redesigned: every page is in the sidebar, in groups, instead of behind pages of links; each option lives in
+  one place. Long choices are drop-down lists, sound devices a list to pick from, default apps are on the Apps page and
+  Installed apps can be filtered. Search ignores diacritics, knows other words ("wifi", "timezone"), takes the arrow
+  keys and opens the page at the found row.
+- Settings pages repaint in about half the time or less.
+- Island: over an empty desktop the pill no longer repeats the desktop's clock and date; it shows today's next event or
+  the music, and the time comes back when a window covers the clock.
+- Top bar: system load, phone and Bluetooth show up only when they matter (high load, a low or charging phone, a
+  connected device); the power icon is red only under the pointer; no "Desktop" label without a window.
+- Running card: with nothing run this week yet, today's workout leads and the week goes below it.
+- Weather card: calmer scene behind the graph and fainter birds; lighter small text on all cards.
+- New icons for Mist Files, Mist Player and Settings (`native/assets/icons/make.py`).
+
+### Removed
+- The `pavucontrol` button of the sound page: ports and profiles are in the page itself now.
+
+### Fixed
+
+**mist-comp**
+- X11 games under Wine / Proton (Fortnite) no longer ignore clicks: `_NET_ACTIVE_WINDOW` names the focused window. Test
+  `t-x11active.sh`.
+- Apps that draw their own title bar no longer get a second one: their request for client-side decorations is
+  honoured. `titlebar on|off APP` in `comp.conf` overrides it. Test `t-ownbar.sh`.
+- Moving the mouse and scrolling redraw only the monitors the pointer is on, and nothing while a game holds the
+  pointer; before, every event drew a pass on every idle monitor. Test `t-inputpasses.sh`, IPC `rel DX DY`.
+
+**Shell**
+- Apps show the icon they installed, not the look-alike of an inherited icon theme (a theme you pick yourself still
+  wins), and Flatpak apps get their dock tile.
+- Dock: icons can be dragged into another order again; a running app dropped between the pinned ones gets pinned there.
+- Desktop, free placement: changing the clock's typeface, size or date no longer moves it, a widget switched back on
+  finds a free, aligned place instead of landing on another one, and a dropped card moves off the cards under it.
+- Right click on the System, Devices and Time desktop widgets opens that widget's settings.
+- Weather: a day with only a trace of rain and a low chance no longer gets a rain icon without a percentage.
+- Body Battery graph: after a missed sync its ends read "yesterday 13:21" and "sync 11:54", not two bare times.
+- Pictures from a phone are turned as the camera held them (EXIF); GIF and BMP files open.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

@@ -30,6 +30,8 @@ pub(crate) struct Dev {
     pub desc: String,
     pub vol: f32,
     pub mute: bool,
+    pub ports: Vec<(String, String)>,
+    pub port: String,
 }
 #[derive(Clone, Default)]
 pub(crate) struct AppSnd {
@@ -47,6 +49,53 @@ pub(crate) struct Snd {
     pub sink: String,
     pub source: String,
     pub apps: Vec<AppSnd>,
+    pub cards: Vec<Card>,
+}
+/// A sound card and the ways it can be set up (stereo, surround, headset, off).
+#[derive(Clone, Default)]
+pub(crate) struct Card {
+    pub name: String,
+    pub desc: String,
+    pub active: String,
+    // (name, description)
+    pub profiles: Vec<(String, String)>,
+}
+
+/// The profiles worth offering from `pactl -f json list cards`: the ones that can work now, without "pro audio".
+fn cards_of(v: &Value) -> Vec<Card> {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            let mut found: Vec<(u64, String, String)> = c["profiles"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(n, p)| n.as_str() != "pro-audio" && p["available"].as_bool() != Some(false))
+                .map(|(n, p)| (p["priority"].as_u64().unwrap_or(0), n.clone(), text(&p["description"])))
+                .collect();
+            found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            Card {
+                name: text(&c["name"]),
+                desc: text(&c["properties"]["device.description"]),
+                active: text(&c["active_profile"]),
+                profiles: found.into_iter().map(|(_, n, d)| (n, d)).collect(),
+            }
+        })
+        .filter(|c| c.profiles.len() > 1)
+        .collect()
+}
+
+/// A device's sockets (line out, headphones) that have something to say: (name, description).
+fn ports_of(v: &Value) -> Vec<(String, String)> {
+    v["ports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["availability"].as_str() != Some("not available"))
+        .filter_map(|p| Some((p["name"].as_str()?.to_string(), p["description"].as_str().unwrap_or("").to_string())))
+        .collect()
 }
 #[derive(Clone, Default)]
 pub(crate) struct BtD {
@@ -123,7 +172,7 @@ pub(crate) fn snd_state() -> Snd {
             (_, d) => d.into(),
         }
     };
-    let dev = |v: &Value| Dev { name: v["name"].as_str().unwrap_or("").into(), desc: desc(v), vol: vol_of(v), mute: v["mute"].as_bool().unwrap_or(false) };
+    let dev = |v: &Value| Dev { name: v["name"].as_str().unwrap_or("").into(), desc: desc(v), vol: vol_of(v), mute: v["mute"].as_bool().unwrap_or(false), ports: ports_of(v), port: v["active_port"].as_str().unwrap_or("").into() };
     let sinks = pactl_json(&["list", "sinks"]).as_array().map(|a| a.iter().map(dev).collect()).unwrap_or_default();
     let sources = pactl_json(&["list", "sources"])
         .as_array()
@@ -153,7 +202,7 @@ pub(crate) fn snd_state() -> Snd {
             apps[i].inputs.push(ix);
         }
     }
-    Snd { sinks, sources, sink: info["default_sink_name"].as_str().unwrap_or("").into(), source: info["default_source_name"].as_str().unwrap_or("").into(), apps }
+    Snd { sinks, sources, sink: info["default_sink_name"].as_str().unwrap_or("").into(), source: info["default_source_name"].as_str().unwrap_or("").into(), apps, cards: cards_of(&pactl_json(&["list", "cards"])) }
 }
 
 type Props = HashMap<String, zbus::zvariant::OwnedValue>;
@@ -357,7 +406,10 @@ enum Hit {
     Power,
     Back,
     BtSwitch,
-    Pavu,
+    // (input side, port)
+    Port(bool, usize),
+    Card(usize),
+    Profile(usize, usize),
     Sink(usize),
     Source(usize),
     Paired(usize),
@@ -373,6 +425,7 @@ pub struct Control {
     slide: Anim,   // 0 = home, 1 = a detail page
     sheet_h: Anim,
     snd: Snd,
+    open_card: Option<usize>,
     bt: Bt,
     net: Net,
     req: Sender<Req>,
@@ -456,6 +509,7 @@ impl Control {
             slide: Anim::new(0.0),
             sheet_h: Anim::new(0.0),
             snd: Snd::default(),
+            open_card: None,
             bt: Bt::default(),
             net: Net::default(),
             req,
@@ -676,6 +730,17 @@ impl Control {
         crate::desktop::text(c, t, tx, y + (h - lh) / 2.0, &txt, &st, if inside { INK } else { T2 }.alpha(a), false, None);
         self.hits.push(((o.0 + x, o.1 + y, w, h), Hit::Slider(s)));
     }
+    // the sockets of the default output or input, when it has more than one; returns the height taken
+    fn ports(&mut self, c: &mut Canvas, t: &mut crate::text::Text, y: f32, w: f32, input: bool, o: (f32, f32)) -> f32 {
+        let dev = if input { self.snd.sources.iter().find(|d| d.name == self.snd.source) } else { self.sink() };
+        let Some(d) = dev.filter(|d| d.ports.len() > 1).cloned() else { return 0.0 };
+        let h = d.ports.len() as f32 * 40.0 + 8.0;
+        Self::group(c, 0.0, y, w, h);
+        for (i, p) in d.ports.iter().enumerate() {
+            self.pick_row(c, t, 4.0, y + 4.0 + i as f32 * 40.0, w - 8.0, if input { "mic" } else { "volume" }, &p.1, p.0 == d.port, Hit::Port(input, i), o);
+        }
+        h + 8.0
+    }
     fn pick_row(&mut self, c: &mut Canvas, t: &mut crate::text::Text, x: f32, y: f32, w: f32, icon: &str, title: &str, current: bool, hit: Hit, o: (f32, f32)) {
         if self.hov(hit) {
             crate::desktop::rect(c, x, y, w, 40.0, 12.0, FILL);
@@ -824,7 +889,8 @@ impl Control {
                 for (i, d) in sinks.iter().enumerate() {
                     self.pick_row(c, t, 4.0, y + 4.0 + i as f32 * 40.0, w - 8.0, sink_icon(d), &d.desc, d.name == self.snd.sink, Hit::Sink(i), o);
                 }
-                y += sinks.len() as f32 * 40.0 + 8.0 + 8.0 + 6.0 + 8.0;
+                y += sinks.len() as f32 * 40.0 + 8.0 + 8.0;
+                y += self.ports(c, t, y, w, false, o) + 6.0 + 8.0;
                 y += Self::label(c, t, 0.0, y, "Wejście") + 8.0;
                 self.slider(c, t, 0.0, y, w, Slider::Source, true, false, o);
                 y += 38.0;
@@ -837,7 +903,7 @@ impl Control {
                     }
                     y += sources.len() as f32 * 40.0 + 8.0 + 8.0;
                 }
-                y += 6.0 + 8.0;
+                y += self.ports(c, t, y, w, true, o) + 6.0 + 8.0;
                 y += Self::label(c, t, 0.0, y, "Aplikacje") + 8.0;
                 let apps = self.snd.apps.clone();
                 let gh = if apps.is_empty() { 44.0 } else { apps.len() as f32 * 64.0 } + 8.0;
@@ -867,6 +933,27 @@ impl Control {
                     self.slider(c, t, nx, ty + lh + 6.0, nw, Slider::App(i), false, true, o);
                 }
                 y += gh;
+                let cards = self.snd.cards.clone();
+                if !cards.is_empty() {
+                    y += 6.0 + 8.0;
+                    y += Self::label(c, t, 0.0, y, "Profile urządzeń") + 8.0;
+                    let open = self.open_card;
+                    let rows: usize = cards.iter().enumerate().map(|(i, k)| 1 + if open == Some(i) { k.profiles.len() } else { 0 }).sum();
+                    Self::group(c, 0.0, y, w, rows as f32 * 40.0 + 8.0);
+                    let mut ry = y + 4.0;
+                    for (i, k) in cards.iter().enumerate() {
+                        let active = k.profiles.iter().find(|p| p.0 == k.active).map(|p| p.1.clone()).unwrap_or_default();
+                        self.pick_row(c, t, 4.0, ry, w - 8.0, "adjust", &format!("{} · {}", k.desc, active), false, Hit::Card(i), o);
+                        ry += 40.0;
+                        if open == Some(i) {
+                            for (j, p) in k.profiles.iter().enumerate() {
+                                self.pick_row(c, t, 20.0, ry, w - 24.0, "music", &p.1, p.0 == k.active, Hit::Profile(i, j), o);
+                                ry += 40.0;
+                            }
+                        }
+                    }
+                    y += rows as f32 * 40.0 + 8.0;
+                }
             }
             "network" => {
                 let n = self.net.clone();
@@ -1053,7 +1140,7 @@ impl Pane for Control {
         if k > 0.001 && !self.shown.is_empty() {
             let dx = sx + 16.0 + 60.0 * (1.0 - k);
             let t = &mut *cx.t;
-            // head: back, title, Bluetooth switch / pavucontrol
+            // head: back, title, Bluetooth switch
             self.btn(&mut detail, t, 0.0, 0.0, "chevLeft", 17.0, T1, Hit::Back, (dx, sy + 16.0));
             let title = match self.shown.as_str() { "sound" => "Dźwięk", "network" => "Sieć", _ => "Bluetooth" };
             let st = Style::ui(17.0, 650.0);
@@ -1066,11 +1153,9 @@ impl Pane for Control {
                 crate::desktop::rect(&mut detail, bx, by, 44.0, 26.0, 13.0, if on { GREEN } else { FILL2 });
                 crate::desktop::circle(&mut detail, if on { bx + 44.0 - 13.0 } else { bx + 13.0 }, by + 13.0, 10.0, WHITE);
                 self.hits.push(((dx + bx, sy + 16.0 + by, 44.0, 26.0), Hit::BtSwitch));
-            } else if self.shown == "sound" {
-                self.btn(&mut detail, t, w - 34.0, 0.0, "adjust", 16.0, T1, Hit::Pavu, (dx, sy + 16.0));
             }
             // body, scrolled, clipped to 620 px
-            let mut body = Canvas::new(w as u32, 1600);
+            let mut body = Canvas::new(w as u32, 2400);
             let bo = (dx, sy + 16.0 + 46.0 - self.scroll);
             let hb = self.hits.len();
             let bh = self.paint_body(&mut body, cx, bo);
@@ -1200,7 +1285,30 @@ impl Pane for Control {
                     Some(Hit::Lock) => Act::Run(vec![bin, "lock".into()]),
                     Some(Hit::Power) => Act::Toggle("session"),
                     Some(Hit::Back) => { self.go("", true); Act::Redraw }
-                    Some(Hit::Pavu) => Act::Run(vec!["pavucontrol".into()]),
+                    Some(Hit::Port(input, i)) => {
+                        let dev = if input { self.snd.sources.iter_mut().find(|d| d.name == self.snd.source) } else { self.snd.sinks.iter_mut().find(|d| d.name == self.snd.sink) };
+                        if let Some(d) = dev {
+                            if let Some(p) = d.ports.get(i) {
+                                d.port = p.0.clone();
+                                let verb = if input { "set-source-port" } else { "set-sink-port" };
+                                let _ = self.req.send(Req::Pactl(vec!["pactl".into(), verb.into(), d.name.clone(), p.0.clone()]));
+                            }
+                        }
+                        Act::Redraw
+                    }
+                    Some(Hit::Card(i)) => {
+                        self.open_card = if self.open_card == Some(i) { None } else { Some(i) };
+                        Act::Redraw
+                    }
+                    Some(Hit::Profile(i, j)) => {
+                        if let Some(k) = self.snd.cards.get_mut(i) {
+                            if let Some(p) = k.profiles.get(j) {
+                                k.active = p.0.clone();
+                                let _ = self.req.send(Req::Pactl(vec!["pactl".into(), "set-card-profile".into(), k.name.clone(), p.0.clone()]));
+                            }
+                        }
+                        Act::Redraw
+                    }
                     Some(Hit::Sink(i)) => {
                         if let Some(d) = self.snd.sinks.get(i) {
                             let n = d.name.clone();
@@ -1273,5 +1381,28 @@ impl Pane for Control {
             }
             _ => Act::None,
         }
+    }
+}
+
+#[cfg(test)]
+mod sound_tests {
+    use super::*;
+
+    #[test]
+    fn profiles_and_ports() {
+        let cards = cards_of(&serde_json::json!([
+            { "name": "a", "active_profile": "off", "properties": { "device.description": "Card" }, "profiles": {
+                "off": { "description": "Off", "priority": 0, "available": true },
+                "stereo": { "description": "Stereo", "priority": 10, "available": true },
+                "hdmi": { "description": "HDMI", "priority": 5, "available": false },
+                "pro-audio": { "description": "Pro", "priority": 1, "available": true } } },
+            { "name": "b", "profiles": { "off": { "available": true } } }
+        ]));
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].profiles, [("stereo".to_string(), "Stereo".to_string()), ("off".to_string(), "Off".to_string())]);
+        let ports = ports_of(&serde_json::json!({ "ports": [
+            { "name": "line", "description": "Line", "availability": "availability unknown" },
+            { "name": "phones", "description": "Phones", "availability": "not available" } ] }));
+        assert_eq!(ports, [("line".to_string(), "Line".to_string())]);
     }
 }

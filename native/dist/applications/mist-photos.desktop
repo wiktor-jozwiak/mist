@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Photos
+Name[pl]=Zdjęcia
+Name[de]=Fotos
+Name[es]=Fotos
+Name[fr]=Photos
+Comment=Look at pictures
+Comment[pl]=Przeglądaj zdjęcia
+Comment[de]=Bilder ansehen
+Comment[es]=Ver imágenes
+Comment[fr]=Regarder des images
+Exec=mist-ui-bin view photos %F
+Icon=mist-photos
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;image/svg+xml;
+StartupWMClass=mist-photos

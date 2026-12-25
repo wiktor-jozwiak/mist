@@ -42,15 +42,27 @@ pub fn norm(s: &str) -> String {
     }).collect()
 }
 
-// the calculator: + - * / % ^ and parentheses, "," as the decimal point
+// the calculator: + - * / % ^ ! and parentheses, "," as the decimal point; √ sin cos tan asin acos atan ln log, π, e
 pub fn calc(src: &str) -> Option<String> {
+    calc_in(src, true)
+}
+
+/// `calc` with the angles of the trigonometry in degrees or radians.
+pub fn calc_in(src: &str, deg: bool) -> Option<String> {
     let s = src.trim();
     // the parser recurses per bracket/sign: a pasted wall of "(((" would overflow the stack
-    if s.is_empty() || s.len() > 256 || !s.chars().all(|c| "0123456789+-*/().,%^ ".contains(c)) || !s.chars().any(|c| c.is_ascii_digit()) || !s.chars().any(|c| "+-*/^%".contains(c)) {
+    if s.is_empty() || s.len() > 256 || !s.chars().all(|c| c.is_ascii_lowercase() || "0123456789+-*/().,%^!√π ".contains(c)) {
         return None;
     }
-    let toks: Vec<char> = s.replace(',', ".").chars().filter(|c| !c.is_whitespace()).collect();
-    struct P { t: Vec<char>, i: usize }
+    let toks: Vec<char> = s.replace("pi", "π").replace(',', ".").chars().filter(|c| !c.is_whitespace()).collect();
+    // something to compute: a number, and an operator or a function (an app's name is neither)
+    let operator = toks.iter().any(|&c| "+-*/^%!√".contains(c)) || toks.windows(2).any(|w| w[0].is_ascii_lowercase() && w[1] == '(')
+        // "2π" multiplies without saying so
+        || toks.len() > 1 && toks.contains(&'π') && toks.iter().any(|c| c.is_ascii_digit());
+    if !operator || !toks.iter().any(|&c| c.is_ascii_digit() || c == 'π') {
+        return None;
+    }
+    struct P { t: Vec<char>, i: usize, deg: bool }
     impl P {
         fn peek(&self) -> Option<char> { self.t.get(self.i).copied() }
         fn expr(&mut self) -> Option<f64> {
@@ -63,12 +75,26 @@ pub fn calc(src: &str) -> Option<String> {
         fn term(&mut self) -> Option<f64> {
             let mut v = self.pow()?;
             while let Some(c) = self.peek() {
-                match c { '*' => { self.i += 1; v *= self.pow()? } '/' => { self.i += 1; v /= self.pow()? } '%' => { self.i += 1; v %= self.pow()? } _ => break }
+                match c {
+                    '*' => { self.i += 1; v *= self.pow()? }
+                    '/' => { self.i += 1; v /= self.pow()? }
+                    '%' => { self.i += 1; v %= self.pow()? }
+                    // 2π, 3(4+1), 2√9
+                    '(' | 'π' | '√' | 'a'..='z' => v *= self.pow()?,
+                    _ => break,
+                }
             }
             Some(v)
         }
         fn pow(&mut self) -> Option<f64> {
-            let b = self.unary()?;
+            let mut b = self.unary()?;
+            while self.peek() == Some('!') {
+                self.i += 1;
+                if !(0.0..=170.0).contains(&b) || b.fract() != 0.0 {
+                    return None;
+                }
+                b = (2..=b as u32).map(f64::from).product();
+            }
             if self.peek() == Some('^') { self.i += 1; let e = self.pow()?; return Some(b.powf(e)); }
             Some(b)
         }
@@ -76,22 +102,62 @@ pub fn calc(src: &str) -> Option<String> {
             match self.peek() {
                 Some('-') => { self.i += 1; Some(-self.unary()?) }
                 Some('+') => { self.i += 1; self.unary() }
+                Some('√') => { self.i += 1; Some(self.unary()?.sqrt()) }
+                Some('π') => { self.i += 1; Some(std::f64::consts::PI) }
                 Some('(') => { self.i += 1; let v = self.expr()?; if self.peek() == Some(')') { self.i += 1; } Some(v) }
-                _ => {
-                    let st = self.i;
-                    while self.peek().map(|c| c.is_ascii_digit() || c == '.').unwrap_or(false) { self.i += 1; }
-                    self.t[st..self.i].iter().collect::<String>().parse().ok()
-                }
+                Some(c) if c.is_ascii_lowercase() => self.word(),
+                _ => self.number(),
             }
         }
+        fn number(&mut self) -> Option<f64> {
+            let st = self.i;
+            let digit = |t: &[char], i: usize| t.get(i).is_some_and(|c| c.is_ascii_digit());
+            while self.peek().is_some_and(|c| c.is_ascii_digit() || c == '.') { self.i += 1; }
+            // a big result comes back as 1e15: an exponent only when digits follow at once
+            if self.i > st && self.peek() == Some('e') && digit(&self.t, self.i + 1) {
+                self.i += 1;
+                while digit(&self.t, self.i) { self.i += 1; }
+            }
+            self.t[st..self.i].iter().collect::<String>().parse().ok()
+        }
+        fn word(&mut self) -> Option<f64> {
+            let st = self.i;
+            while self.peek().is_some_and(|c| c.is_ascii_lowercase()) { self.i += 1; }
+            let name: String = self.t[st..self.i].iter().collect();
+            if name == "e" {
+                return Some(std::f64::consts::E);
+            }
+            if self.peek() != Some('(') {
+                return None;
+            }
+            let x = self.unary()?;
+            let k = if self.deg { std::f64::consts::PI / 180.0 } else { 1.0 };
+            Some(match name.as_str() {
+                "sqrt" => x.sqrt(),
+                "sin" => (x * k).sin(),
+                "cos" => (x * k).cos(),
+                // at 90° there is no tangent, only a huge rounding error
+                "tan" if (x * k).cos().abs() < 1e-12 => f64::NAN,
+                "tan" => (x * k).tan(),
+                "asin" => x.asin() / k,
+                "acos" => x.acos() / k,
+                "atan" => x.atan() / k,
+                "ln" => x.ln(),
+                "log" => x.log10(),
+                _ => return None,
+            })
+        }
     }
-    let mut p = P { t: toks, i: 0 };
+    let mut p = P { t: toks, i: 0, deg };
     let v = p.expr()?;
     if p.i != p.t.len() || !v.is_finite() {
         return None;
     }
-    let r = (v * 1e8).round() / 1e8;
-    Some(if r.fract() == 0.0 { format!("{}", r as i64) } else { format!("{r}") }.replace('.', crate::i18n::dec_sep()))
+    // round to 8 places; a big number has none, and the round trip would disturb its last digits
+    let r = if v.abs() >= 1e15 { v } else { (v * 1e8).round() / 1e8 };
+    // past 1e15 an f64 no longer holds every integer (and `as i64` would stop at its limit)
+    let text = if r.abs() >= 1e15 { format!("{r:e}") } else if r.fract() == 0.0 { format!("{}", r as i64) } else { format!("{r}") };
+    Some(text.replace('.', crate::i18n::dec_sep()))
 }
 
 fn bin() -> String {

@@ -1,6 +1,8 @@
 // Top bar (TopBar.qml 1:1): transparent, icons and text only; the centre stays free for the Dynamic Island.
 //   left   [Start] app name (bold) · window title
 //   right  [CPU · RAM · download] [tray] [phone · Bluetooth · network · volume · notifications · adjust] [power]
+// CPU / RAM / download, the phone and Bluetooth are there only while they have something to say (a busy machine, a
+// low or charging phone, a connected device); the rest of the time they are in the control centre.
 use crate::gfx::{Canvas, Rgba};
 use crate::text::{Style, Text};
 use crate::theme::*;
@@ -33,7 +35,7 @@ pub struct BarState {
     /// automatic Do Not Disturb on (schedule, fullscreen, screen sharing)
     pub dnd_auto: bool,
     pub control_open: bool,
-    /// the shown workspace's name (settings.json "workspace_names"), "" = Pulpit
+    /// the shown workspace's name (settings.json "workspace_names"), "" = none given
     pub desk: String,
     /// the laptop battery (None: no battery)
     pub battery: Option<crate::sys::Bat>,
@@ -144,8 +146,11 @@ pub fn draw_with(c: &mut Canvas, t: &mut Text, s: &BarState, hover: Option<&Hit>
     draw_btn(c, t, &start, x, 26.0, h(&start.hit), p(&start.hit), fade(&start.hit));
     items.push(Item { hit: Hit::Start, x, w: 26.0 });
     x += 26.0 + 14.0;
-    let name = if s.show_win { s.app.as_str() } else if s.desk.is_empty() { "Pulpit" } else { s.desk.as_str() };
-    x += c.text(t, x, cy, name, &Style::ui(13.0, 700.0), T1) + 14.0;
+    // no window: the workspace's own name, if it has one
+    let name = if s.show_win { s.app.as_str() } else { s.desk.as_str() };
+    if !name.is_empty() {
+        x += c.text(t, x, cy, name, &Style::ui(13.0, 700.0), T1) + 14.0;
+    }
     let shown = short_title(&s.title, &s.app);
     if s.show_win && !shown.is_empty() {
         let st = Style::ui(13.0, 500.0);
@@ -160,9 +165,6 @@ pub fn draw_with(c: &mut Canvas, t: &mut Text, s: &BarState, hover: Option<&Hit>
         let mem_hot = s.mem_total > 0.0 && s.mem / s.mem_total > 0.75;
         let net_hot = s.rx > 1048576.0;
         let mut g = Vec::new();
-        if !stats_open && !cpu_hot && !mem_hot && !net_hot {
-            g.push(Btn { hit: Hit::Stats, icon: "activity", text: String::new(), tint: T2, icon_size: 15.0, fixed_w: None });
-        }
         if stats_open || cpu_hot {
             let tint = if s.cpu > 85 { DANGER } else if s.cpu > 55 { YELLOW } else { T2 };
             g.push(Btn { hit: Hit::Stats, icon: "cpu", text: format!("{}%", s.cpu), tint, icon_size: 15.0, fixed_w: None });
@@ -174,24 +176,23 @@ pub fn draw_with(c: &mut Canvas, t: &mut Text, s: &BarState, hover: Option<&Hit>
         if stats_open || net_hot {
             g.push(Btn { hit: Hit::Stats, icon: "down", text: bytes(s.rx) + "/s", tint: T2, icon_size: 15.0, fixed_w: None });
         }
-        groups.push(g);
+        if !g.is_empty() {
+            groups.push(g);
+        }
     }
     let tray_start = groups.len();
     if !s.tray.is_empty() {
         groups.push(s.tray.iter().map(|ti| Btn { hit: Hit::Tray(ti.id.clone()), icon: "", text: String::new(), tint: T1, icon_size: 16.0, fixed_w: Some(26.0) }).collect());
     }
     let mut g = Vec::new();
-    if let Some(ph) = &s.phone {
+    if let Some(ph) = s.phone.as_ref().filter(|p| phone_news(p)) {
         let tint = if ph.pair { YELLOW } else { phone_color(ph) };
         let text = if ph.battery >= 0 && (ph.battery <= 30 || ph.charging) { format!("{}%", ph.battery) } else { String::new() };
         g.push(Btn { hit: Hit::Phone, icon: if ph.pair { "mobileShare" } else if ph.charging { "charging" } else { "mobile" }, text, tint, icon_size: 15.0, fixed_w: None });
     }
-    if s.bt_on {
-        let (icon, tint, text) = match s.bt_dev {
-            Some(b) => ("btOn", accent(), b.filter(|v| *v <= 0.3).map(|v| format!("{}%", (v * 100.0).round())).unwrap_or_default()),
-            None => ("bluetooth", T2, String::new()),
-        };
-        g.push(Btn { hit: Hit::Bluetooth, icon, text, tint, icon_size: 15.0, fixed_w: None });
+    if let Some(b) = s.bt_dev.filter(|_| s.bt_on) {
+        let text = b.filter(|v| *v <= 0.3).map(|v| format!("{}%", (v * 100.0).round())).unwrap_or_default();
+        g.push(Btn { hit: Hit::Bluetooth, icon: "btOn", text, tint: accent(), icon_size: 15.0, fixed_w: None });
     }
     g.push(Btn {
         hit: Hit::Network,
@@ -217,7 +218,7 @@ pub fn draw_with(c: &mut Canvas, t: &mut Text, s: &BarState, hover: Option<&Hit>
     g.push(Btn { hit: Hit::Bell, icon: if quiet { "bellOff" } else { "bell" }, text: String::new(), tint: if quiet { T3 } else { T1 }, icon_size: 15.0, fixed_w: None });
     g.push(Btn { hit: Hit::Adjust, icon: "adjust", text: String::new(), tint: if s.control_open { accent() } else { T1 }, icon_size: 15.0, fixed_w: None });
     groups.push(g);
-    groups.push(vec![Btn { hit: Hit::Power, icon: "power", text: String::new(), tint: DANGER, icon_size: 15.0, fixed_w: Some(24.0) }]);
+    groups.push(vec![Btn { hit: Hit::Power, icon: "power", text: String::new(), tint: if h(&Hit::Power) || p(&Hit::Power) { DANGER } else { T1 }, icon_size: 15.0, fixed_w: Some(24.0) }]);
 
     // widths right to left
     let mut layout: Vec<(usize, Vec<f32>)> = Vec::new();
@@ -276,6 +277,11 @@ pub fn bat_look(b: &crate::sys::Bat) -> (&'static str, Rgba) {
     (icon, tint)
 }
 
+// the phone has something to say: it asks to pair, charges or runs low
+fn phone_news(p: &Phone) -> bool {
+    p.pair || p.charging || (0..=30).contains(&p.battery)
+}
+
 pub fn phone_color(p: &Phone) -> Rgba {
     if p.charging {
         GREEN
@@ -306,7 +312,13 @@ pub fn elide(t: &mut Text, s: &str, st: &Style, max: f32) -> String {
 
 #[cfg(test)]
 mod title_tests {
-    use super::short_title;
+    use super::{phone_news, short_title, Phone};
+    #[test]
+    fn quiet_phone_is_not_on_the_bar() {
+        let p = |battery, charging, pair| phone_news(&Phone { battery, charging, pair });
+        assert!(!p(80, false, false) && !p(-1, false, false));
+        assert!(p(30, false, false) && p(80, true, false) && p(80, false, true));
+    }
     #[test]
     fn strips_app_suffix() {
         assert_eq!(short_title("Start — Zen Browser", "Zen Browser"), "Start");

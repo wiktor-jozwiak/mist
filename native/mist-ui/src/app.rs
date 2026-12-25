@@ -387,7 +387,11 @@ impl App {
         if self.test && name != "HDMI-A-1" {
             return;
         }
-        self.wall.sky = self.desk.weather_on();
+        if name == primary_monitor() {
+            self.desk.out = (ow, oh);
+            self.desk.relayout(&mut self.text);
+        }
+        self.wall.sky = self.desk.sky_on();
         self.wall.add_output(&output, &name, &self.compositor, &self.layer_shell, &self.qh);
         if !self.bars.iter().any(|b| b.name == name) && std::env::var("MIST_UI_NO_BAR").is_err() {
             let surface = self.compositor.create_surface(&self.qh);
@@ -411,24 +415,22 @@ impl App {
             self.island_surf = Some(IslandSurf { layer, configured: false, input: None, focus_kbd: false, canvas: Canvas::new(crate::island::WIN_W, crate::island::WIN_H) });
         }
         if name == primary_monitor() && !self.test && self.desk.stage.is_none() && std::env::var("MIST_UI_NO_DESK").is_err() {
-            self.desk.out_w = ow;
-            let h = crate::desktop::stage_h(&mut self.text) + 60.0;
+            let (sx, sy, sw, sh) = self.desk.lay.stage;
             let surface = self.compositor.create_surface(&self.qh);
             let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Bottom, Some("mist-desktop"), Some(&output));
-            layer.set_anchor(Anchor::TOP);
-            layer.set_margin(crate::desktop::STAGE_TOP, 0, 0, 0);
-            layer.set_size(crate::desktop::STAGE_W, h as u32);
+            layer.set_anchor(Anchor::TOP | Anchor::LEFT);
+            layer.set_margin(sy, 0, 0, sx);
+            layer.set_size(sw as u32, sh as u32);
             layer.set_exclusive_zone(-1);
             layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-            // input only over the bento row (mask: Region { item: bento })
+            // input only over the cards and the clock (desk_relayout sets where)
             if let Ok(r) = Region::new(&self.compositor) {
-                r.add(40, (h - 60.0 - crate::desktop::BENTO_H) as i32, crate::desktop::BENTO_W as i32, crate::desktop::BENTO_H as i32);
                 layer.wl_surface().set_input_region(Some(r.wl_region()));
             }
             layer.commit();
             self.desk.stage = Some(layer);
             // the weather card's own window above (no blur: its sky is mist-wall's)
-            let (x, y) = self.desk.card_at(&mut self.text);
+            let (x, y) = self.desk.card_at();
             let p = crate::desktop::CARD_PAD;
             let surface = self.compositor.create_surface(&self.qh);
             let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Bottom, Some("mist-desktop-card"), Some(&output));
@@ -521,6 +523,30 @@ impl App {
         let Some(ws) = self.hypr.monitors.iter().find(|m| m.1 == mon).map(|m| m.2) else { return false };
         self.hypr.clients.iter().any(|c| c.ws_id == ws)
     }
+    // the desktop's clock in sight (no window over a good part of it): the island's pill leaves the time to it
+    fn pill_home(&mut self) {
+        let (x, y, w, h) = self.desk.lay.clock;
+        let on = self.desk.stage.is_some() && w > 0.0 && h > 0.0 && self.desk.cfg.s("desk", "clock") != "hide";
+        let mon = primary_monitor();
+        let at = self.hypr.mon_pos.iter().find(|m| m.0 == mon);
+        let ws = self.hypr.monitors.iter().find(|m| m.1 == mon).map(|m| m.2);
+        let seen = match (at, ws) {
+            (Some((_, mx, my)), Some(ws)) if on => {
+                let (x, y) = (x + *mx as f32, y + *my as f32);
+                !self.hypr.clients.iter().filter(|c| c.ws_id == ws).any(|c| {
+                    let r = c.rect;
+                    let iw = (x + w).min((r.0 + r.2) as f32) - x.max(r.0 as f32);
+                    let ih = (y + h).min((r.1 + r.3) as f32) - y.max(r.1 as f32);
+                    iw > 0.0 && ih > 0.0 && iw * ih > w * h * 0.2
+                })
+            }
+            _ => false,
+        };
+        let date = self.desk.cfg.s("desk", "date") != "hide";
+        if self.island.set_home(seen, date) {
+            self.island_dirty = true;
+        }
+    }
     fn card_covered(&mut self) -> bool {
         if let Some(c) = self.card_cover {
             return c;
@@ -528,7 +554,7 @@ impl App {
         let mon = primary_monitor();
         let Some((_, mx, my)) = self.hypr.mon_pos.iter().find(|m| m.0 == mon).cloned() else { return false };
         let Some(ws) = self.hypr.monitors.iter().find(|m| m.1 == mon).map(|m| m.2) else { return false };
-        let (cx, cy) = self.desk.card_at(&mut self.text);
+        let (cx, cy) = self.desk.card_at();
         let (x, y, w, h) = ((mx + cx as i64) as f64, (my + cy as i64) as f64, crate::desktop::WX_W as f64, crate::desktop::BENTO_H as f64);
         let rects: Vec<_> = self.hypr.clients.iter().filter(|c| c.ws_id == ws).map(|c| c.rect).collect();
         if rects.is_empty() {
@@ -597,7 +623,7 @@ impl App {
             self.pane_act(a);
         }
         let outs = self.outs();
-        self.wall.sky = self.desk.weather_on();
+        self.wall.sky = self.desk.sky_on();
         self.wall.slow_tick(&self.compositor, &self.layer_shell, &self.qh, &outs);
         let n = self.desk.wx.n_shown();
         if !self.card_covered() && self.desk.wx.tick(n) {
@@ -613,6 +639,7 @@ impl App {
         let m = crate::data::now() / 60;
         if m != self.last_minute {
             self.last_minute = m;
+            self.pill_home();
             self.island.minute();
             self.island_dirty = true;
             self.desk.dirty = true;
@@ -620,7 +647,7 @@ impl App {
             self.mark_all();
         }
         let mode = self.island.mode(ringing, call);
-        if self.island.timer_on() || (call && mode == "call") || (mode == "player" && self.island.playing()) {
+        if self.island.timer_on() || (self.island.rec_on() && mode == "idle" && !self.island.is_hidden()) || (call && mode == "call") || (mode == "player" && self.island.playing()) {
             self.island_dirty = true;
         }
         if mode == "player" && self.pos_tick.elapsed().as_secs() >= 5 {
@@ -935,6 +962,7 @@ impl App {
                 }
                 self.desk.cfg = crate::desktop::Cfg::load();
                 self.desk_relayout();
+                self.pill_home();
                 self.desk.dirty = true;
                 self.desk.card_dirty = true;
             }
@@ -1525,7 +1553,7 @@ impl App {
             count("card_us", t0.elapsed().as_micros() as u64);
             self.desk.card_canvas = c;
             // the moment it previews or the landscape may have changed: mist-wall's sky follows (written on a change)
-            self.desk.write_sky(&mut self.text);
+            self.desk.write_sky();
             if let Some(l) = &self.desk.card {
                 let cw = self.desk.card_canvas.pm.width() as i32;
                 let (y, h) = rows.unwrap_or((0, self.desk.card_canvas.pm.height() as i32));
@@ -1572,9 +1600,13 @@ impl App {
                 // the order may have changed: the weather card and its sky move
                 self.desk_relayout();
             }
-            // right click on a card or the clock: Mist Settings on that widget's page (the desktop page for the clock)
+            // right click on a card or the clock: Mist Settings on that widget's page or the clock's (the desktop page beside them)
             PointerEventKind::Release { button, .. } if button == BTN_RIGHT => {
-                let k = if card { "weather".to_string() } else { self.desk.zone() };
+                let mut k = if card { "weather".to_string() } else { self.desk.zone() };
+                let b = self.desk.clock_box();
+                if k.is_empty() && self.desk.ptr.is_some_and(|p| p.0 >= b.0 && p.0 < b.0 + b.2 && p.1 >= b.1 && p.1 < b.1 + b.3) {
+                    k = "clock".to_string();
+                }
                 crate::sysset::open(&k);
             }
             PointerEventKind::Axis { vertical, .. } if card => {
@@ -1619,20 +1651,32 @@ impl App {
     }
     // the weather card follows its slot in the bento row
     // (and the input regions: the shown cards + the clock; the weather card takes no input while it is hidden)
+    // (and the stage window follows what it has to cover: moved at once, painted when its new size is confirmed)
     fn desk_relayout(&mut self) {
-        let h = crate::desktop::stage_h(&mut self.text) + 60.0;
+        let was = self.desk.lay.stage;
+        if self.desk.relayout(&mut self.text) {
+            let (sx, sy, sw, sh) = self.desk.lay.stage;
+            if let Some(l) = &self.desk.stage {
+                l.set_margin(sy, 0, 0, sx);
+                l.set_size(sw as u32, sh as u32);
+                if (sw, sh) != (was.2, was.3) {
+                    self.desk.stage_cfg = false;
+                }
+            }
+            self.desk.dirty = true;
+        }
         if let (Some(l), Ok(r)) = (&self.desk.stage, Region::new(&self.compositor)) {
-            let (rx, rw) = self.desk.row();
-            if rw > 0.0 {
-                r.add(rx as i32, (h - 60.0 - crate::desktop::BENTO_H) as i32, rw as i32, crate::desktop::BENTO_H as i32);
+            for (_, x, y, w) in self.desk.slots() {
+                r.add(x as i32, y as i32, w as i32, crate::desktop::BENTO_H as i32);
             }
             // the clock: right click there opens the settings (with no cards shown too)
-            r.add(crate::desktop::STAGE_W as i32 / 2 - 320, 0, 640, (h - 60.0 - crate::desktop::BENTO_H - 40.0) as i32);
+            let b = self.desk.clock_box();
+            r.add(b.0 as i32, b.1 as i32, b.2 as i32, b.3 as i32);
             l.wl_surface().set_input_region(Some(r.wl_region()));
             l.commit();
         }
         let Some(l) = &self.desk.card else { return };
-        let (x, y) = self.desk.card_at(&mut self.text);
+        let (x, y) = self.desk.card_at();
         let p = crate::desktop::CARD_PAD as i32;
         l.set_margin(y - p, 0, 0, x - p);
         if let Ok(r) = Region::new(&self.compositor) {
@@ -1642,7 +1686,7 @@ impl App {
             l.wl_surface().set_input_region(Some(r.wl_region()));
         }
         l.commit();
-        self.desk.write_sky(&mut self.text);
+        self.desk.write_sky();
     }
 
     // ---------------------------------------------------------------- island
@@ -1831,6 +1875,9 @@ impl App {
                     self.island.collapse();
                     self.ui_toggle("calendar", primary_monitor());
                 }
+                IH::RecStop => spawn(&[&crate::paths::mist_path("scripts/record.sh")]),
+                IH::TimerAdd => self.island.timer_add(),
+                IH::TimerStop => self.island.timer_stop(),
                 IH::Music => {
                     // a click on the art / EQ opens the player at once (no hover delay)
                     if p.is_some() {
@@ -2390,16 +2437,37 @@ impl App {
                 }
                 self.dock.hover_slot = None;
                 self.dock.pressed_slot = None;
+                // no release came (the surface lost the pointer): the tile goes back
+                self.dock.drag_cancel();
             }
             PointerEventKind::Motion { .. } => {
                 if self.dock.shown() {
                     self.dock_hide_at = None;
                     self.dock.hovered = true;
                 }
-                self.dock.hover_slot = self.dock.slot_at(ww, x, y);
+                if !self.dock.drag_move(x, y) {
+                    self.dock.hover_slot = self.dock.slot_at(ww, x, y);
+                }
             }
-            PointerEventKind::Press { .. } => self.dock.pressed_slot = self.dock.slot_at(ww, x, y),
+            PointerEventKind::Press { button, .. } => {
+                // another button during a drag changes nothing
+                if !self.dock.dragging() {
+                    self.dock.pressed_slot = self.dock.slot_at(ww, x, y);
+                    if button == BTN_LEFT {
+                        self.dock.drag_press(ww, x, y);
+                    }
+                }
+            }
+            PointerEventKind::Release { button, .. } if button != BTN_LEFT && self.dock.dragging() => {}
             PointerEventKind::Release { button, .. } => {
+                if button == BTN_LEFT {
+                    if let Some(pins_changed) = self.dock.drag_drop(ww, &self.apps) {
+                        if pins_changed {
+                            self.dock.save_pins(&self.dock.pins);
+                        }
+                        self.dock.hover_slot = self.dock.slot_at(ww, x, y);
+                    }
+                }
                 let at = self.dock.slot_at(ww, x, y);
                 if let (Some(p), Some(a)) = (self.dock.pressed_slot.take(), at) {
                     if p == a {
@@ -3115,6 +3183,7 @@ impl App {
         match m {
             Msg::Hypr(h) => {
                 self.hypr = h;
+                self.pill_home();
                 self.dock_rebuild();
                 // only real fullscreen (mode 2) on the island's monitor hides the idle pill, and only while it is
                 // the window last used there: Alt+Tab to another one ends it (and the automatic quiet)
@@ -3148,7 +3217,7 @@ impl App {
                 self.desk.stats = (c, mu, mt, rx);
                 self.desk.net.sample(rx);
                 let ended = self.desk.focus_tick();
-                let shown = self.desk.cfg.shown();
+                let shown = self.desk.lay.cards.iter().map(|s| s.k.clone()).collect::<Vec<_>>();
                 let live = shown.iter().any(|k| k == "system" || k == "net" || (k == "focus" && (ended || self.desk.focus.running()))) || (shown.iter().any(|k| k == "music") && self.desk.player.as_ref().map(|p| p.playing).unwrap_or(false));
                 if live && !self.desk_covered() {
                     self.desk.dirty = true;
@@ -3215,7 +3284,7 @@ impl App {
             Msg::Wall(live, image) => {
                 wall_accent(self.tx.clone());
                 let outs = self.outs();
-                self.wall.sky = self.desk.weather_on();
+                self.wall.sky = self.desk.sky_on();
                 self.wall.set(live, image, &self.compositor, &self.layer_shell, &self.qh, &outs);
             }
             Msg::Tray(t) => self.tray_items = t,
@@ -3247,7 +3316,7 @@ impl App {
                 let p = self.island.player().cloned();
                 let key = |p: &Option<crate::media::Player>| p.as_ref().map(|p| (p.title.clone(), p.artist.clone(), p.art.clone(), p.playing, p.position as i64, p.can_next, p.can_prev));
                 if key(&p) != key(&self.desk.player) {
-                    let shown = self.desk.cfg.shown().iter().any(|k| k == "music");
+                    let shown = self.desk.lay.slot("music").is_some();
                     self.desk.player = p;
                     if shown {
                         self.desk.dirty = true;
@@ -3273,7 +3342,7 @@ impl App {
                 "calendar" => {
                     self.island.calendar = v.clone();
                     self.desk.cal = v;
-                    if self.desk.cfg.shown().iter().any(|k| k == "calendar") {
+                    if self.desk.lay.slot("calendar").is_some() {
                         self.desk.dirty = true;
                     }
                 }
@@ -3363,7 +3432,17 @@ impl OutputHandler for App {
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.add_output(o);
     }
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    // a new mode or scale: the desktop finds its places on the new size
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
+        let Some(i) = self.outputs.info(&o) else { return };
+        if let Some(sz) = i.logical_size.filter(|s| i.name.as_deref() == Some(primary_monitor().as_ref()) && *s != self.desk.out && s.0 > 0 && s.1 > 0) {
+            self.desk.out = sz;
+            if self.desk.stage.is_some() {
+                self.desk_relayout();
+                self.desk.card_dirty = true;
+            }
+        }
+    }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.bars.retain(|b| b.output != o);
         self.wall.remove_output(&o);

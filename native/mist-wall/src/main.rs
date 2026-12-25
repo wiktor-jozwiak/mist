@@ -305,6 +305,8 @@ struct SkyState {
     hidden: bool,
     // the landscape under the sky (sky.json "land": 0 fields, 1 lake, 2 mountains, 3 city, 4 sea)
     land: i32,
+    // the sky's corner radius: the card's less its 1 px rim (sky.json "r")
+    sky_r: f32,
     // how strong falling rain and snow are drawn (sky.json "fx": 0 none, 0.55 soft, 1 full)
     fxk: f32,
     // the moment the card previews (sky.json "t", unix ms; 0 = now) and the glide of the shown moment to it:
@@ -934,7 +936,7 @@ impl App {
         let (i, z) = (m.moon.inc, m.moon.limb_zenith);
         let u = SkyUniforms {
             time: [t as f32],
-            radius: [25.0],
+            radius: [self.sky.sky_r],
             size: [w as f32, h as f32],
             sun: [sx as f32, sy as f32, m.sun.alt as f32, m.wet_k as f32],
             moon: [mx as f32, my as f32, m.moon.alt as f32, m.moon.fraction as f32],
@@ -1640,6 +1642,11 @@ enum Ev {
     Level(f32),
 }
 
+// the corner radius the card asks for (25 before the card could change it)
+fn read_sky_r() -> f32 {
+    read_json(&format!("{}/sky.json", run_dir()))["r"].as_f64().unwrap_or(25.0).clamp(0.0, 60.0) as f32
+}
+
 // what the card asks of the sky besides its place: the moment it previews (unix ms, 0 = now), the landscape
 fn read_sky_extra() -> (f64, i32, f32) {
     let v = read_json(&format!("{}/sky.json", run_dir()));
@@ -1776,6 +1783,7 @@ fn main() {
             hidden: false,
             land: read_sky_extra().1,
             fxk: read_sky_extra().2,
+            sky_r: read_sky_r(),
             pv: 0.0,
             glide: None,
             shown: 0.0,
@@ -2036,8 +2044,10 @@ fn main() {
                     app.sky.rect = r;
                     app.place_sky(false);
                 }
+                let sky_r = read_sky_r();
                 let (pv, land, fxk) = read_sky_extra();
-                if pv != app.sky.pv || land != app.sky.land || fxk != app.sky.fxk {
+                if sky_r != app.sky.sky_r || pv != app.sky.pv || land != app.sky.land || fxk != app.sky.fxk {
+                    app.sky.sky_r = sky_r;
                     app.sky.fxk = fxk;
                     app.sky.pv = pv;
                     app.sky.land = land;

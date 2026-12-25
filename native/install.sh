@@ -36,7 +36,7 @@ mv -f "$HOME/.local/bin/.mist-comp.new" "$HOME/.local/bin/mist-comp"
 ls -l "$HOME/.local/bin/mist-comp"
 # mist-try: the whole desktop in a window on the current one
 install -m 755 mist-comp/session/mist-try "$HOME/.local/bin/mist-try"
-# the apps' launchers and icons (Files, Player, Settings): Exec points at this install; the dock's old tiles
+# the apps' launchers and icons (Files, Player, Settings, Photos and the rest): Exec points at this install; the dock's old tiles
 # of them are dropped so it draws the new icons
 apps=${XDG_DATA_HOME:-$HOME/.local/share}
 mkdir -p "$apps/applications" "$apps/icons/hicolor/scalable/apps"

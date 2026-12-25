@@ -10,6 +10,7 @@
 // Cost: the glass and its shades are painted once and copied after that (bg), the text's shadow is blurred at
 // half resolution (soft_shadow): a hover repaint is ~4 ms instead of ~11 ms.
 use crate::anim::Ease;
+use crate::desklook::{acc, look, with, Look};
 use crate::desktop::*;
 use crate::gfx::{Canvas, Rgba};
 use crate::text::Text;
@@ -199,7 +200,8 @@ impl Wx {
         let i = h.iter().position(|x| f(x, "t") + 3600.0 > now).unwrap_or(0);
         &h[i.min(h.len())..(i + 24).min(h.len())]
     }
-    fn nowcast(wx: &Value) -> String {
+    // rain starting or ending within two hours ("" = nothing of the kind); the island's glance shows it too
+    pub fn nowcast(wx: &Value) -> String {
         let q: Vec<f64> = wx["soon"].as_array().map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect()).unwrap_or_default();
         if q.is_empty() {
             return String::new();
@@ -264,7 +266,7 @@ impl Wx {
                 i1 = -1;
                 p = 1;
             }
-            out.push(Ins { icon: "umbrella".into(), c: if p >= 5 { C_BLUE } else { ACC }, text: t, i0, i1, p });
+            out.push(Ins { icon: "umbrella".into(), c: if p >= 5 { C_BLUE } else { acc() }, text: t, i0, i1, p });
         }
         if has("run") {
             let (mut best, mut bs) = (-1i32, 1e9);
@@ -285,7 +287,7 @@ impl Wx {
                 let dry = f(h, "pop") < 30.0 && f(h, "pr") <= 0.0;
                 out.push(Ins {
                     icon: "run".into(),
-                    c: ACC,
+                    c: acc(),
                     i0: best,
                     i1: best,
                     p: if w.is_some() { 6 } else { 4 },
@@ -298,7 +300,7 @@ impl Wx {
             let rf = fl + 10.0;
             let coat = if fl <= -5.0 { "Ciepła kurtka, czapka, rękawiczki" } else if fl <= 3.0 { "Kurtka i czapka" } else if fl <= 10.0 { "Kurtka" } else if fl <= 16.0 { "Bluza lub lekka kurtka" } else if fl <= 22.0 { "Długi rękaw" } else { "Krótki rękaw" };
             let run = if rf >= 18.0 { "krótki rękaw" } else if rf >= 12.0 { "długi rękaw" } else if rf >= 5.0 { "długi rękaw + rękawiczki" } else { "warstwy, czapka, rękawiczki" };
-            out.push(Ins { icon: "temp".into(), c: ACC, i0: 0, i1: 3, p: if fl <= 3.0 { 5 } else { 2 }, text: format!("{coat} · na bieg {run}") });
+            out.push(Ins { icon: "temp".into(), c: acc(), i0: 0, i1: 3, p: if fl <= 3.0 { 5 } else { 2 }, text: format!("{coat} · na bieg {run}") });
         }
         if has("wind") {
             let w: Vec<&Value> = r.iter().take(12).collect::<Vec<_>>();
@@ -348,7 +350,7 @@ impl Wx {
                 let dt = f(t1, "max") - f(td, "max");
                 out.push(Ins {
                     icon: crate::data::wx_icon(crate::data::wx_code(t1), 1).into(),
-                    c: ACC,
+                    c: acc(),
                     i0: -1,
                     i1: -1,
                     p: if dt.abs() >= 5.0 { 4 } else { 1 },
@@ -425,6 +427,16 @@ impl Wx {
         Some((*r0 as i32, (*r1 - *r0) as i32))
     }
     pub fn paint(&mut self, c: &mut Canvas, t: &mut Text, wx: &Value, garmin: &Value, cfg: &Cfg) {
+        // on the live sky the letters are light whatever the look says; without it the card stands on the glass the
+        // stage window draws (desktop::paint_card)
+        let sky = cfg.s("weather", "sky") != "hide";
+        let l = look(cfg, "weather");
+        with(Look { dark: l.dark && !sky, ..l }, || self.paint_in(c, t, wx, garmin, cfg, sky));
+        if !sky && l.alpha < 1.0 {
+            fade(&mut c.pm, CARD_PAD as i32, CARD_PAD as i32, WX_W as i32, BENTO_H as i32, l.alpha);
+        }
+    }
+    fn paint_in(&mut self, c: &mut Canvas, t: &mut Text, wx: &Value, garmin: &Value, cfg: &Cfg, sky: bool) {
         self.hits.clear();
         let (ox, oy) = (CARD_PAD, CARD_PAD);
         let (w, h) = (WX_W, BENTO_H);
@@ -470,38 +482,43 @@ impl Wx {
                 parts.push(format!("opad {}%{}", f(h, "pop") as i64, if f(h, "pr") > 0.0 { format!(", {} mm", dec1(f(h, "pr"))) } else { String::new() }));
             }
             parts.push(format!("wiatr {}{} km/h", ns(&h["wind"]), if f(h, "gust") >= f(h, "wind") + 10.0 { format!("–{}", ns(&h["gust"])) } else { String::new() }));
-            ((if f(h, "pop") >= 20.0 { "umbrella" } else { "wind" }).into(), ACC, parts.join(" · "))
+            ((if f(h, "pop") >= 20.0 { "umbrella" } else { "wind" }).into(), acc(), parts.join(" · "))
         } else if let Some(d) = &sd {
             let wet = f(d, "pop") >= 30.0;
-            ((if wet { "umbrella" } else { "wind" }).into(), ACC, format!("{}porywy do {} km/h", if wet { format!("Opad {}%, {} mm · ", ns(&d["pop"]), dec1(f(d, "rain"))) } else { "Bez większych opadów · ".into() }, ns(&d["gust"])))
+            ((if wet { "umbrella" } else { "wind" }).into(), acc(), format!("{}porywy do {} km/h", if wet { format!("Opad {}%, {} mm · ", ns(&d["pop"]), dec1(f(d, "rain"))) } else { "Bez większych opadów · ".into() }, ns(&d["gust"])))
         } else {
-            cur.map(|c| (c.icon.clone(), c.c, c.text.clone())).unwrap_or((String::new(), ACC, String::new()))
+            cur.map(|c| (c.icon.clone(), c.c, c.text.clone())).unwrap_or((String::new(), acc(), String::new()))
         };
 
         self.sky_t = if let Some(h) = hh { f(h, "t") as i64 } else if let Some(d) = sd { date_ts(d["date"].as_str().unwrap_or(""), 12) } else { 0 };
         let m = if self.sky_t > 0 { crate::sky::Model::at(wx, self.sky_t as f64 * 1000.0, self.sky_t as f64 * 1000.0) } else { crate::sky::Model::new(wx, (now / 60 * 60) as f64 * 1000.0) };
         // glass: shadow + body, then the sky's place cut out (mist-wall's sky shows through); the shades over the
         // sky: behind the headline, over the land. Painted once per tint and theme (3.8 ms), copied after that
-        let glass = crate::glass::Glass { radius: 26.0, tint: glass_tint(cfg), rims: false, shadow_opacity: 0.34, ..Default::default() };
+        let lk = crate::desklook::cur();
+        let (r1, solid) = ((lk.radius - 1.0).max(0.0), lk.body == crate::desklook::Body::Glass || lk.body == crate::desklook::Body::Solid);
+        let glass = crate::glass::Glass { radius: lk.radius, tint: lk.bg, tone: lk.tone.unwrap_or(crate::theme::tone()), rims: false, shadow: solid && lk.shadow > 0.0, shadow_opacity: lk.shadow, ..Default::default() };
         let scene = sky_tint(&m);
         let glow = Rgba::hex(scene);
-        let key = [glow.0, glow.1, glow.2, glass.tint, glass.tone.0, glass.tone.1, glass.tone.2, glass.tone.3].iter().fold(crate::theme::high_contrast() as u32, |k, v| k.wrapping_mul(31).wrapping_add(v.to_bits()));
+        let key = [sky as u8 as f32, solid as u8 as f32, glass.radius, glass.shadow_opacity, glow.0, glow.1, glow.2, glass.tint, glass.tone.0, glass.tone.1, glass.tone.2, glass.tone.3].iter().fold(crate::theme::high_contrast() as u32, |k, v| k.wrapping_mul(31).wrapping_add(v.to_bits()));
         match &self.bg {
             Some((k, pm)) if *k == key && pm.width() == c.pm.width() && pm.height() == c.pm.height() => c.pm.data_mut().copy_from_slice(pm.data()),
             _ => {
                 c.clear();
-                glass.paint(c, ox, oy, w, h);
-                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + 1.0, w - 2.0, h - 2.0, 25.0) {
+                if sky {
+                    glass.paint(c, ox, oy, w, h);
+                }
+                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + 1.0, w - 2.0, h - 2.0, r1).filter(|_| sky) {
                     let paint = tiny_skia::Paint { blend_mode: tiny_skia::BlendMode::Clear, anti_alias: true, ..Default::default() };
                     c.pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, Transform::identity(), None);
                 }
-                // Leave a clear band of landscape between the forecast and the graph.
-                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + 1.0, w - 2.0, h - 2.0, 25.0) {
+                // Leave a clear band of landscape between the forecast and the graph; under the graph itself the
+                // scene is only a hint, so the Sun's disc or a bright cloud does not compete with the curve.
+                if let Some(p) = crate::gfx::rrect_path(ox + 1.0, oy + 1.0, w - 2.0, h - 2.0, r1).filter(|_| sky) {
                     let ink = Rgba::hex("#091322");
                     fill_lin(c, &p, (ox, oy), (ox, oy + h), &[
                         (0.0, ink.alpha(0.66)), (0.24, glow.alpha(0.46)),
-                        (0.36, ink.alpha(0.32)), (0.49, ink.alpha(0.68)),
-                        (0.85, ink.alpha(0.84)), (1.0, ink.alpha(0.92)),
+                        (0.34, ink.alpha(0.36)), (0.44, ink.alpha(0.80)),
+                        (0.85, ink.alpha(0.88)), (1.0, ink.alpha(0.92)),
                     ]);
                 }
                 self.bg = Some((key, c.pm.clone()));
@@ -526,8 +543,8 @@ impl Wx {
         let inr_i = |x: f32, y: f32, ww: f32, hh: f32| iptr.map(|p| p.0 >= x && p.0 < x + ww && p.1 >= y && p.1 < y + hh).unwrap_or(false);
         // headline
         let city = format!("{}{}", wx["city"].as_str().unwrap_or(""), if wx["stale"].as_bool().unwrap_or(false) { format!(" · dane z {}", crate::data::hm(wx["at"].as_i64().unwrap_or(0))) } else { String::new() });
-        l.icon(t, PAD + 6.0, PAD + 7.0, "pin", 13.0, ACC);
-        let cw_ = 18.0 + caps(&mut l, t, PAD + 18.0, PAD, &city, ACC, Some(196.0));
+        l.icon(t, PAD + 6.0, PAD + 7.0, "pin", 13.0, acc());
+        let cw_ = 18.0 + caps(&mut l, t, PAD + 18.0, PAD, &city, acc(), Some(196.0));
         let cs = caps_style();
         let clh = line_h(t, &cs);
         let mut lh: Hits = Vec::new();
@@ -560,7 +577,7 @@ impl Wx {
         if !label.is_empty() {
             let ls = st(11.0, 650.0).spaced(0.6);
             let lh_ = line_h(t, &ls);
-            text(&mut l, t, colx, cy - lh_ - 2.0, &label.to_uppercase(), &ls, ACC, true, None);
+            text(&mut l, t, colx, cy - lh_ - 2.0, &label.to_uppercase(), &ls, acc(), true, None);
         }
         let ds = st(16.0, 650.0);
         let desc = if live { wx["desc"].as_str().unwrap_or("łączenie…").to_string() } else { wmo(code).to_string() };
@@ -666,7 +683,7 @@ impl Wx {
                     let cx = right - cw;
                     let on = self.pop_pin == if *which == 0 { "sun" } else { "moon" };
                     if on || inr(cx, y, *cw, 26.0) {
-                        rect(&mut l, cx, y, *cw, 26.0, 13.0, if on { ACC.alpha(0.18) } else { WHITE.alpha(0.08) });
+                        rect(&mut l, cx, y, *cw, 26.0, 13.0, if on { acc().alpha(0.18) } else { WHITE.alpha(0.08) });
                     }
                     if on {
                         border(&mut l, cx, y, *cw, 26.0, 13.0, 1.0, WHITE.alpha(0.16));
@@ -779,15 +796,15 @@ impl Wx {
         if let Some(h) = usize::try_from(scrub).ok().and_then(|i| range.get(i)) {
             let pin = scrub == self.pin_hour;
             let sx = scrub as f32 * step;
-            let col = if pin { ACC } else { WHITE.alpha(0.45) };
+            let col = if pin { acc() } else { WHITE.alpha(0.45) };
             let dy = ty + ty_(val(h));
             rect(&mut l, tx + sx - 0.5, dy, 1.0, ty + 60.0 - dy, 0.0, col);
             circle(&mut l, tx + sx, dy, 4.5, Rgba(0.1, 0.14, 0.24, 0.8));
-            circle(&mut l, tx + sx, dy, 2.5, if pin { ACC } else { FG });
+            circle(&mut l, tx + sx, dy, 2.5, if pin { acc() } else { FG });
             let v = match metric.as_str() { "rain" => format!("{}%", f(h, "pop") as i64), "wind" => ns(&h["wind"]), _ => format!("{}°", f(h, "temp").round()) };
             for (s, sty, y) in [(v, vs, dy - 20.0), (format!("{}:00", tm(f(h, "t") as i64).tm_hour), st(11.0, 700.0), ty + 81.0)] {
                 let sw = width(t, &s, &sty);
-                text(&mut l, t, tx + (sx - sw / 2.0).clamp(0.0, tw - sw), y, &s, &sty, if pin { ACC } else { FG }, true, None);
+                text(&mut l, t, tx + (sx - sw / 2.0).clamp(0.0, tw - sw), y, &s, &sty, if pin { acc() } else { FG }, true, None);
             }
         }
 
@@ -806,19 +823,19 @@ impl Wx {
                 let hover = inr(rx, y, rw, rh) && !self.editing;
                 let a = self.fx.v(&format!("wx.day{day}"), if sel { 0.22 } else if hover { 0.12 } else { 0.0 }, 160.0, Ease::Linear);
                 if a > 0.0 {
-                    rect(&mut l, rx, y, rw, rh, 12.0, ACC.alpha(a));
+                    rect(&mut l, rx, y, rw, rh, 12.0, acc().alpha(a));
                 }
                 let mid = y + rh * 0.5;
                 let name = d["name"].as_str().unwrap_or("").to_uppercase();
                 let top = mid - line_h(t, &name_style) * 0.5;
-                text(&mut l, t, rx + 8.0, top, &name, &name_style, if sel { ACC } else { FG2 }, true, Some(32.0));
+                text(&mut l, t, rx + 8.0, top, &name, &name_style, if sel { acc() } else { FG2 }, true, Some(32.0));
                 let ic = crate::data::wx_icon(crate::data::wx_code(d), 1);
                 let col = match ic { "sun" | "cloudSun" => C_YELLOW, "rain" | "storm" => C_BLUE, _ => FG };
                 l.icon(t, rx + 49.0, mid, ic, 17.0, col);
                 let top = mid - line_h(t, &num) * 0.5;
                 for (k, end, unit, col) in [("pop", 98.0, "%", C_BLUE), ("min", 133.0, "°", FG2), ("max", 238.0, "°", FG)] {
-                    // a chance below 30 % is not worth a number (nor a rain icon, wx_code)
-                    if d[k].is_number() && (k != "pop" || f(d, k) >= 30.0) {
+                    // a chance below 30 % is not worth a number, unless the icon says rain
+                    if d[k].is_number() && (k != "pop" || f(d, k) >= 30.0 || ic == "rain") {
                         let label = format!("{}{unit}", ns(&d[k]));
                         let x = rx + end - width(t, &label, &num);
                         text(&mut l, t, x, top, &label, &num, col, true, None);
@@ -830,7 +847,7 @@ impl Wx {
                     let start = scale("min").min(54.0);
                     rect(&mut l, bx, mid - 2.0, 58.0, 4.0, 2.0, WHITE.alpha(0.16));
                     if let Some(p) = crate::gfx::rrect_path(bx + start, mid - 2.0, (scale("max") - start).max(4.0), 4.0, 2.0) {
-                        fill_lin(&mut l, &p, (bx, mid), (bx + 58.0, mid), &[(0.0, C_BLUE), (0.55, ACC), (1.0, Rgba::hex("#ffbf89"))]);
+                        fill_lin(&mut l, &p, (bx, mid), (bx + 58.0, mid), &[(0.0, C_BLUE), (0.55, acc()), (1.0, Rgba::hex("#ffbf89"))]);
                     }
                 }
                 if !self.editing {
@@ -899,7 +916,9 @@ impl Wx {
         if mo > 0.0 && moon_vis {
             border(c, ox + moon_c.0 - 20.0, oy + moon_c.1 - 20.0, 40.0, 40.0, 20.0, 1.0, WHITE.alpha(0.55 * mo));
         }
-        crate::desktop::Desk::card_rim(c, ox, oy, w, h);
+        if sky {
+            crate::desktop::Desk::card_rim(c, ox, oy, w, h);
+        }
         // the back of the card
         let mut sh: Hits = Vec::new();
         edit_sheet(c, t, &mut self.fx, &mut sh, cfg, "weather", "Pogoda", ox, oy, w, h, self.editing, &mut self.sheet, ptr.map(|p| (p.0 + ox, p.1 + oy)));
@@ -936,7 +955,7 @@ impl Wx {
             let Some((cx, y, cw, _)) = *r else { continue };
             let on = (i == 1) == moon;
             if on || inr(cx, y, cw, 26.0) {
-                rect(a, cx, y, cw, 26.0, 13.0, if on { ACC.alpha(0.18) } else { WHITE.alpha(0.08) });
+                rect(a, cx, y, cw, 26.0, 13.0, if on { acc().alpha(0.18) } else { WHITE.alpha(0.08) });
             }
             if on {
                 border(a, cx, y, cw, 26.0, 13.0, 1.0, WHITE.alpha(0.16));
@@ -961,7 +980,7 @@ impl Wx {
             let cy = base - 20.0;
             let las = st(11.0, 650.0).spaced(0.6);
             let llh = line_h(t, &las);
-            text(a, t, x, cy - llh - 2.0, label, &las, ACC, true, None);
+            text(a, t, x, cy - llh - 2.0, label, &las, acc(), true, None);
             let ds = st(16.0, 650.0);
             text(a, t, x, cy, l1, &ds, FG, true, Some(w - PAD - x));
             let dlh = line_h(t, &ds);
@@ -1045,7 +1064,7 @@ impl Wx {
                     let x = x + if k > 0 { 14.0 } else { 0.0 };
                     let (dr, dset) = (d["rise"].as_str().unwrap_or(""), d["set"].as_str().unwrap_or(""));
                     let name = if k == 0 && di == 0 { crate::i18n::tr("dziś").into_owned() } else { d["name"].as_str().unwrap_or("").to_string() };
-                    text(a, t, x, top, &name, &ds, if k == 0 { ACC } else { FG2 }, true, None);
+                    text(a, t, x, top, &name, &ds, if k == 0 { acc() } else { FG2 }, true, None);
                     let mut y = top + dlh + 8.0;
                     for (icon, v) in [("sunrise", dr), ("sunset", dset)] {
                         a.icon(t, x + 7.0, y + tlh / 2.0, icon, 13.0, C_YELLOW.alpha(if k == 0 { 1.0 } else { 0.75 }));
@@ -1180,9 +1199,9 @@ impl Wx {
                     c.pm.fill_path(&p, &paint, tiny_skia::FillRule::Winding, Transform::identity(), None);
                 }
                 let vals = r.iter().map(|h| f(h, "wind")).collect::<Vec<_>>();
-                area_of(c, &vals, ACC, 0.18);
+                area_of(c, &vals, acc(), 0.18);
                 if let Some(p) = curve_of(&vals) {
-                    stroke(c, &p, 2.2, ACC, true);
+                    stroke(c, &p, 2.2, acc(), true);
                 }
             }
             _ => {

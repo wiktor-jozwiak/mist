@@ -49,12 +49,26 @@ fn walk(dir: &Path, prefix: &str, found: &mut Vec<PathBuf>) {
     }
 }
 
+// the icon roots: the user's, those of XDG_DATA_DIRS, and Flatpak's exports even when the variable leaves them out
+fn icon_dirs(home: &str, data_dirs: &str) -> Vec<PathBuf> {
+    let user = format!("{home}/.local/share");
+    let flatpak = format!("{user}/flatpak/exports/share");
+    let mut v: Vec<PathBuf> = vec![];
+    for d in [user.as_str()].into_iter().chain(data_dirs.split(':')).chain([flatpak.as_str(), "/var/lib/flatpak/exports/share", "/usr/local/share", "/usr/share"]) {
+        let p = Path::new(d).join("icons");
+        if !d.is_empty() && !v.contains(&p) {
+            v.push(p);
+        }
+    }
+    v
+}
+
 fn find_icon(name: &str) -> Option<PathBuf> {
     if name.starts_with('/') {
         return Path::new(name).exists().then(|| PathBuf::from(name));
     }
     let h = home();
-    let dirs = [PathBuf::from(&h).join(".local/share/icons"), PathBuf::from("/usr/share/icons")];
+    let dirs = icon_dirs(&h, &std::env::var("XDG_DATA_DIRS").unwrap_or_default());
     let prefix = format!("{}.", name);
     let mut best: Option<(i32, PathBuf)> = None;
     for theme in THEMES {
@@ -499,6 +513,12 @@ mod tests {
         assert_eq!(size_of(Path::new("/i/scalable")), 10000);
         assert_eq!(size_of(Path::new("/i/symbolic")), -1);
         assert_eq!(size_of(Path::new("/i/apps")), 0);
+    }
+
+    #[test]
+    fn flatpak_icons_are_searched() {
+        let v = icon_dirs("/h", "/usr/local/share/:/usr/share/");
+        assert_eq!(v, ["/h/.local/share/icons", "/usr/local/share/icons", "/usr/share/icons", "/h/.local/share/flatpak/exports/share/icons", "/var/lib/flatpak/exports/share/icons"].map(PathBuf::from));
     }
 
     #[test]

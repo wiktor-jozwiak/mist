@@ -402,6 +402,15 @@ fn miss(s: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // the tables are borrowed from the JSON text: one escaped character (\n, \") empties the whole language
+    #[test]
+    fn tables_parse() {
+        for raw in [PL_JSON, EN_JSON, DE_JSON, ES_JSON, FR_JSON] {
+            let t: Result<HashMap<&str, HashMap<&str, &str>>, _> = serde_json::from_str(raw);
+            assert!(t.map_err(|e| e.to_string()).is_ok_and(|t| !t.is_empty()));
+        }
+    }
+
     #[test]
     fn day_initials() {
         for (lang, l) in DAY_INITIALS {

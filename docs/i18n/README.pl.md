@@ -37,7 +37,7 @@ Mist to dwa programy i każdy działa bez drugiego:
 
 | | Co to jest | Gdzie działa |
 |---|---|---|
-| **Powłoka** (`mist-ui`, `mist-wall`) | pasek, dock, Dynamic Island, widżety pulpitu, wyszukiwarka, centrum sterowania, powiadomienia, ekran blokady, agent polkit, menedżer plików i odtwarzacz wideo, w jednym procesie | Hyprland, mist-comp albo [okno](#2-wypróbuj-w-oknie) na pulpicie, którego już używasz |
+| **Powłoka** (`mist-ui`, `mist-wall`) | pasek, dock, Dynamic Island, widżety pulpitu, wyszukiwarka, centrum sterowania, powiadomienia, ekran blokady, agent polkit, w jednym procesie; do tego menedżer plików, odtwarzacz wideo i dziesięć małych aplikacji | Hyprland, mist-comp albo [okno](#2-wypróbuj-w-oknie) na pulpicie, którego już używasz |
 | **Kompozytor** ([`mist-comp`](#mist-comp)) | kompozytor Waylanda na Smithay, z własnym ekranem logowania | osobna sesja logowania, obok Hyprlanda |
 
 Wygląd celowo pożycza od macOS; pod spodem to zwykły linuksowy pulpit.
@@ -56,11 +56,14 @@ mist-try
 
 Cały pulpit w oknie na tym, którego używasz; zamknij okno i nic nie zostaje. Paczka Arch i zależności: [Instalacja](#instalacja).
 
-## Nowości w 0.5.0
+## Nowości w 0.6.0
 
-- **Parowanie Bluetooth** z PIN-em albo kodem i **dyski USB** w Mist Files.
-- **Aktualizacje z Ustawień**: jedno kliknięcie instaluje nowe wydanie, z możliwością cofnięcia.
-- **46 żywych tapet**, większość narysowana od nowa: pejzaże, bajki, sceny nocne.
+- **Dziesięć nowych aplikacji:** Zdjęcia, Dokumenty, Edycja zrzutów, Notatnik, Zegar, Kalkulator, Monitor systemu, Analiza dysku, Dyktafon, Lusterko.
+- **Własny pulpit i ekran blokady:** dowolne rozmieszczenie, po dziesięć gotowych stylów, podgląd na żywo z cofaniem.
+- **Ustawienia od nowa:** każda strona w pasku bocznym, a wyszukiwarka otwiera stronę na właściwym wierszu.
+- **Spokojniejszy pasek i wyspa:** ikony pojawiają się, gdy są potrzebne, i nic nie powtarza zegara z pulpitu.
+
+Reszta zmian: [CHANGELOG.md](../../CHANGELOG.md) (po angielsku).
 
 ## Przegląd
 
@@ -74,13 +77,15 @@ Cały pulpit w oknie na tym, którego używasz; zamknij okno i nic nie zostaje. 
 
 </div>
 
-- **Pasek i dock:** aktywna aplikacja, zasobnik systemowy, sieć, Bluetooth, dźwięk, CPU i pamięć; przypięte
-  i uruchomione aplikacje z powiększeniem i podglądem okien na żywo.
+- **Pasek i dock:** aktywna aplikacja, zasobnik systemowy, sieć i dźwięk; Bluetooth, telefon i obciążenie systemu
+  tylko wtedy, gdy są istotne. Przypięte i uruchomione aplikacje z powiększeniem i podglądem okien na żywo.
 - **Zegar i szklane karty:** pogoda, gotowość Garmin, bieganie, muzyka, kalendarz, system, zegary świata,
   notatki z listą zadań, Słońce i Księżyc, ramka na zdjęcie, baterie urządzeń. Karty Garmin pokazują twoje dane
   z Garmin Connect z lokalnego pliku SQLite i są ukryte, dopóki raz się nie zalogujesz ([poradnik](../guides/garmin.md)).
-- **Wyspa:** klik w pigułkę otwiera jej kartę, drugi klik ją zamyka. Błąd w pliku konfiguracji pojawia się właśnie
-  tam, z wierszem i kolumną.
+- **Własny układ:** do 8 kart, w rzędzie albo ustawionych dowolnie, dziesięć gotowych stylów albo własne kolory,
+  rogi, cienie i krój zegara. Cały pulpit można zapisać jako zestaw.
+- **Wyspa:** klik w pigułkę otwiera jej kartę, drugi klik ją zamyka. Odlicza do najbliższego wydarzenia i pokazuje, jak
+  długo trwa nagrywanie ekranu (klik je kończy). Błąd w pliku konfiguracji pojawia się właśnie tam, z wierszem i kolumną.
 
 ### Pogoda i żywe tapety
 
@@ -111,7 +116,7 @@ Kompilowana jest tylko scena widoczna na ekranie, a rysuje się z niskim prioryt
 </table>
 
 Do tego: przełącznik aplikacji, centrum powiadomień, historia schowka, emoji, menu sesji, przyciąganie okien jak
-w Windows 11 (`Super + Z`), ekran blokady na PAM oraz zrzuty na zamrożonym ekranie z OCR i próbnikiem koloru.
+w Windows 11 (`Super + Z`), ekran blokady na PAM z własnym tłem i układem oraz zrzuty na zamrożonym ekranie z OCR i próbnikiem koloru.
 
 ### Aplikacje
 
@@ -119,9 +124,17 @@ w Windows 11 (`Super + Z`), ekran blokady na PAM oraz zrzuty na zamrożonym ekra
   <tr>
     <td width="33%" align="center"><img src="../img/panels/files.webp" alt="Mist Files: folder w widoku szczegółów" width="100%"><br><sub><b>Mist Files</b>: karty, podgląd, inteligentne wyszukiwanie, dyski USB; także okno wyboru pliku każdej aplikacji</sub></td>
     <td width="33%" align="center"><img src="../img/panels/player.webp" alt="Mist Player: sterowanie nad filmem" width="100%"><br><sub><b>Mist Player</b> na libmpv: rozdziały, ścieżki, MPRIS, obraz w obrazie</sub></td>
-    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="Ustawienia, strona Personalizacja" width="100%"><br><sub><b>Ustawienia</b>: wszystkie opcje w jednym oknie, stosowane od razu</sub></td>
+    <td width="33%" align="center"><img src="../img/panels/settings.webp" alt="Ustawienia, strona Pulpit i widżety z podglądem na żywo" width="100%"><br><sub><b>Ustawienia</b>: wszystkie opcje w jednym oknie, stosowane od razu, z podglądem pulpitu na żywo</sub></td>
   </tr>
 </table>
+
+<div align="center">
+
+<img src="../img/apps.webp" alt="Sześć małych aplikacji: Zdjęcia, Edycja zrzutów, Dokumenty, Notatnik, Zegar i Kalkulator" width="100%">
+
+<sub>Sześć z dziesięciu małych aplikacji; pozostałe to Monitor systemu, Analiza dysku, Dyktafon i Lusterko</sub>
+
+</div>
 
 ### Motywy
 
@@ -145,6 +158,11 @@ Mist zastępuje zwykły stos osobnych programów:
 |---|---|
 | demona powiadomień, agenta polkit, blokady ekranu, demona bezczynności | wszystkie cztery w powłoce |
 | menedżera plików, odtwarzacza wideo, aplikacji ustawień | Mist Files, Mist Player, Ustawienia |
+| przeglądarki zdjęć, czytnika PDF, edytora zrzutów | Zdjęcia, Dokumenty (wymagają poppler), Edycja zrzutów |
+| kalkulatora, monitora systemu | Kalkulator, Monitor systemu |
+| edytora tekstu, zegara z alarmami, analizatora dysku | Notatnik, Zegar, Analiza dysku |
+| dyktafonu, aplikacji do kamery | Dyktafon, Lusterko |
+| `pavucontrol` do portów i profili urządzeń | strona dźwięku w centrum sterowania |
 | agenta Bluetooth | parowanie z PIN-em albo kodem w osobnym oknie (klawiatury, telefony, starsze słuchawki) |
 | automontowania USB | pendrive'y, karty SD i dyski w Plikach: klik montuje, przycisk wysuwa (zaszyfrowane jeszcze nie) |
 | aplikacji do telefonu | KDE Connect: bateria, powiadomienia, SMS-y, kontakty, połączenia w wyspie (ADB jako zapas) |
@@ -174,7 +192,7 @@ przepisany powierzchnia po powierzchni według trzech zasad:
 <br>
 
 **Powłoki.** Każda osobno w świeżym sway bez monitora, na GPU (RTX 4060, dwa wyjścia 1080p), z konfiguracją
-ze swojego pakietu; 3 przebiegi, mediana, listopad 2026 ([bench/shells.sh](../../bench/shells.sh)). *Bezczynność*: przez
+ze swojego pakietu; 3 przebiegi, mediana, listopad 2026, Mist 0.3 ([bench/shells.sh](../../bench/shells.sh)). *Bezczynność*: przez
 minutę nic się nie dzieje. *Aktywność*: zmiana obszaru roboczego co 2 s, nowe okno co 6 s, powiadomienie co
 10 s. CPU to % jednego rdzenia.
 
@@ -215,7 +233,7 @@ eksperymentalny i jest codzienną sesją autora obok Hyprlanda.
   półprzezroczystymi oknami i panelami, Overview (`Super + O`), lupa, zmiana obszaru roboczego podążająca za
   palcami, Win + D pokazuje pulpit.
 - **Nie robi pracy, którą może pominąć:** monitor odświeża się tylko wtedy, gdy coś się na nim zmieniło;
-  szkło rozmywa się ponownie tylko wtedy, gdy coś za nim się poruszyło; okno zasłonięte przez inne dostaje
+  szkło rozmywa się ponownie tylko wtedy, gdy coś za nim się poruszyło; ruch myszy dotyczy tylko monitora, na którym jest; okno zasłonięte przez inne dostaje
   jedną klatkę na sekundę zamiast sześćdziesięciu.
 - **Sesja:** DRM / KMS przez logind, podłączanie monitorów w locie, VRR, explicit sync, XWayland,
   udostępnianie ekranu przez portal, około 45 protokołów. Po awarii okna wracają na swoje obszary robocze;

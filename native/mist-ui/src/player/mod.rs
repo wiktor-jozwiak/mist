@@ -1111,7 +1111,7 @@ impl Player {
             }
         }
         if let Some(w) = self.win {
-            let t = if self.cur.is_empty() { "Odtwarzacz — Mist Player".to_string() } else { format!("Odtwarzacz — {}", self.nice_title()) };
+            let t = if self.cur.is_empty() { crate::i18n::tr("Odtwarzacz — Mist Player").into_owned() } else { format!("{} — {}", crate::i18n::tr("Odtwarzacz"), self.nice_title()) };
             if t != self.title_shown {
                 self.title_shown = t.clone();
                 cx.cmds.push(Cmd::Title(w, t));
@@ -1700,7 +1700,7 @@ impl Logic for Player {
             return self.settle(cx);
         }
         if self.win.is_none() {
-            cx.new_window("Odtwarzacz — Mist Player", 1280, 760, (640, 400));
+            cx.new_window(&crate::i18n::tr("Odtwarzacz — Mist Player"), 1280, 760, (640, 400));
         }
         let add = args.iter().any(|a| a == "--add");
         let paths: Vec<String> = args

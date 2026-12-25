@@ -136,7 +136,9 @@ impl PointerConstraintsHandler for MistComp {
                 .and_then(|w| Some(self.space.element_location(w)? - w.geometry().loc))
                 .unwrap_or_default()
                 .to_f64();
+            let from = pointer.current_location();
             pointer.set_location(origin + location);
+            self.redraw_pointer(from, origin + location);
         }
     }
 }
@@ -175,22 +177,11 @@ impl XdgDecorationHandler for MistComp {
         toplevel.with_pending_state(|s| s.decoration_mode = Some(DecorationMode::ServerSide));
         self.dirty = true;
     }
-    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
-        // like Hyprland + hyprbars: every window that negotiates gets the Mist bar (kitty asks client-side),
-        // except the Chromium apps that drag their own title bar only in client-side mode (decor.rs CSD)
-        let app = with_states(toplevel.wl_surface(), |s| {
-            s.data_map.get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>().and_then(|d| d.lock().unwrap().app_id.clone())
-        })
-        .unwrap_or_default();
-        let mode = if crate::decor::wants_csd(&app) { DecorationMode::ClientSide } else { DecorationMode::ServerSide };
-        toplevel.with_pending_state(|s| s.decoration_mode = Some(mode));
-        if toplevel.is_initial_configure_sent() {
-            toplevel.send_pending_configure();
-        }
-        self.dirty = true;
+    fn request_mode(&mut self, toplevel: ToplevelSurface, mode: DecorationMode) {
+        self.decide_bar(&toplevel, Some(mode == DecorationMode::ClientSide));
     }
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        self.request_mode(toplevel, DecorationMode::ServerSide);
+        self.decide_bar(&toplevel, Some(false));
     }
 }
 delegate_xdg_decoration!(MistComp);

@@ -1003,7 +1003,7 @@ void main()
                     float a_2 = smoothstep(1.10000002384185791015625, 0.25, d_6) * smoothstep(1.0499999523162841796875, 0.85000002384185791015625, ax);
                     vec4 param_184 = acc;
                     vec3 param_185 = birdC;
-                    float param_186 = (a_2 * 0.75) * (1.0 - fog);
+                    float param_186 = (a_2 * 0.2800000011920928955078125) * (1.0 - fog);
                     over(param_184, param_185, param_186);
                     acc = param_184;
                 }

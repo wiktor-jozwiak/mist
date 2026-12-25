@@ -179,6 +179,9 @@ pub enum Hit {
     DesktopAction(u32, String),
     Music, // the idle pill's art / EQ: hover opens the player, not the glance
     Agenda, // the glance's calendar button
+    RecStop, // the recording's time in the idle pill: a click ends it
+    TimerAdd, // the glance's minutnik: a minute more
+    TimerStop,
 }
 
 // what a click on the shape itself (no button under it) did
@@ -294,6 +297,10 @@ pub struct Island {
     // idle pill: the date (or the event's title) folding away while 2+ things are live, and the timer bubble
     // pinching off the right end (its last width, kept while it merges back)
     date_a: Anim,
+    // the desktop's own clock is in sight (home.0) and its date too (home.1): the pill does not repeat them.
+    // time_a: the pill's clock folding away / coming back
+    home: (bool, bool),
+    time_a: Anim,
     split: Spring,
     bub_w: f32,
     idle_now_w: f32,
@@ -314,7 +321,7 @@ impl Island {
             w: Spring::new(120.0, 3.4, 0.3, 0.25), h: Spring::new(30.0, 3.4, 0.3, 0.25), y: Spring::new(5.0, 3.0, 0.32, 0.25), bump_at: None,
             panes: HashMap::new(), shadow: Anim::new(0.0), eq: [Anim::new(4.0); 4], eq_at: now, eq_pos: None, eq_spot: None, hidden: false, drawn: (0, 0, WIN_W as i32, WIN_H as i32), shadow_px: None, hits: Vec::new(), hover_hit: None, seek_drag: None,
             phone_name: String::new(), track_h: Anim::new(5.0), note_bar: Anim::new(0.0),
-            date_a: Anim::new(1.0), split: Spring::new(0.0, 3.4, 0.34, 0.005), bub_w: 0.0, idle_now_w: 0.0,
+            date_a: Anim::new(1.0), home: (false, false), time_a: Anim::new(1.0), split: Spring::new(0.0, 3.4, 0.34, 0.005), bub_w: 0.0, idle_now_w: 0.0,
         }
     }
 
@@ -526,7 +533,10 @@ impl Island {
         let mode = self.mode(ringing, call);
         if self.open_at.map(|t| now >= t).unwrap_or(false) {
             self.open_at = None;
-            if self.hover && (mode == "idle" || mode == "track") {
+            if self.hover && mode == "idle" && self.hover_hit == Some(Hit::RecStop) {
+                // the stop button stays under the pointer: no card in its place until it moves off
+                self.open_at = Some(now + Duration::from_millis(220));
+            } else if self.hover && (mode == "idle" || mode == "track") {
                 // what the pointer rests on decides: the art / EQ (or a track toast) opens the player, the date and
                 // the clock open the glance
                 self.want_player = self.player().is_some() && (mode == "track" || self.hover_hit == Some(Hit::Music));
@@ -1219,6 +1229,13 @@ impl Island {
         let t = if label.is_empty() { "Minutnik" } else { label };
         self.push(info("timer", 2, 2000, "hourglass", ORANGE_I, t, &format!("start · {}", fmt_dur(s))));
     }
+    // a minute more on the running minutnik
+    pub fn timer_add(&mut self) {
+        if self.timer_on() {
+            self.timer_end += 60.0;
+            self.timer_total += 60.0;
+        }
+    }
     pub fn timer_stop(&mut self) {
         if !self.timer_on() {
             return;
@@ -1276,7 +1293,7 @@ impl Island {
             return false;
         }
         let h = self.held.take().unwrap();
-        let guarded = matches!(hit, None | Some(Hit::Agenda)) && h.fresh;
+        let guarded = matches!(hit, None | Some(Hit::Agenda | Hit::TimerAdd | Hit::TimerStop)) && h.fresh;
         h.hit == *hit && h.view == self.view_id(mode) && !guarded
     }
     pub fn collapse(&mut self) {
@@ -1381,6 +1398,14 @@ impl Island {
                 "rec" => self.rec = Some((Instant::now(), "demo.mp4".into())),
                 "mic" => self.audio.mic_users = vec!["Demo".into()],
                 "caps" => self.caps = true,
+                // the hover card, with rain on its way
+                "glance" => {
+                    self.expanded = true;
+                    self.weather = serde_json::json!({ "temp": 5, "code": 3, "day": 1, "desc": "Pochmurno", "precip": 0, "soon": [0, 0, 0.4, 0.6], "days": [{ "max": 5, "min": 4, "pop": 60 }] });
+                }
+                "home" => { self.set_home(true, true); }
+                "away" => { self.set_home(false, false); }
+                "event" => self.calendar = serde_json::json!({ "items": [{ "title": "Trening interwałowy", "start": data::now() + 3600, "end": data::now() + 7200 }] }),
                 "submap" => self.submap = "resize".into(),
                 "soon" => self.calendar = serde_json::json!({ "items": [{ "title": "Trening interwałowy", "start": data::now() + 290, "end": data::now() + 3890 }] }),
                 _ => {}
@@ -1429,7 +1454,9 @@ const BUB_GAP: f32 = 6.0;
 enum El {
     Art(String),
     Cal,
-    Date(String), // with the "·" after it
+    Until(f32), // an event soon: how much of its last 15 minutes is left
+    Rec(String), // screen recording: how long
+    Date(String, f32), // with the "·" after it (the room that takes)
     Time(String),
     Chip,
     Caps,
@@ -1475,11 +1502,15 @@ impl Island {
     fn animating_but_eq(&self) -> bool {
         self.w.moving || self.h.moving || self.y.moving || self.bump_at.map(|t| t.elapsed().as_millis() < 600).unwrap_or(false) || self.shadow.running()
             || self.panes.values().any(|p| p.0.running() || p.1.moving || p.2.is_some())
-            || self.note_bar.running() || self.track_h.running() || self.date_a.running() || self.split.moving
+            || self.note_bar.running() || self.track_h.running() || self.date_a.running() || self.time_a.running() || self.split.moving
     }
     // only the equalizer changes: a frame of the bars alone will do (eq_frame)
     pub fn eq_only(&self) -> bool {
         self.eq_spot.is_some() && !self.animating_but_eq()
+    }
+    // the recording's time runs in the idle pill
+    pub fn rec_on(&self) -> bool {
+        self.rec.is_some()
     }
     pub fn is_hidden(&self) -> bool {
         self.hidden
@@ -1518,8 +1549,8 @@ impl Island {
             "idle" => {
                 let els = self.idle_els(cx);
                 // the layer holds the content as it is now (wider while the date folds away)
-                self.idle_now_w = Self::els_w(&els, self.date_a.value()) + 28.0;
-                (Self::els_w(&els, self.date_a.target()) + 28.0, 30.0)
+                self.idle_now_w = Self::idle_w(&els, self.date_a.value(), self.time_a.value());
+                (Self::idle_w(&els, self.date_a.target(), self.time_a.target()), 30.0)
             }
             "glance" => {
                 let evs = data::agenda(&self.calendar, 2, 2);
@@ -1610,12 +1641,14 @@ impl Island {
                 v.push((El::Art(p.art.clone()), 18.0));
             }
         }
-        if soon.is_some() {
-            v.push((El::Cal, Canvas::icon_w(t, "calEvent", 15.0)));
+        if let Some(s) = &soon {
+            let left = (s["start"].as_i64().unwrap_or(0) - cx.now) as f32 / 900.0;
+            v.push(if left > 0.0 { (El::Until(left), 15.0) } else { (El::Cal, Canvas::icon_w(t, "calEvent", 15.0)) });
         }
         let date = crate::bar::elide(t, &self.idle_text(&soon), &st, 240.0);
-        let dw = t.width(&date, &st) + 8.0 + t.width("·", &Style::ui(13.0, 450.0));
-        v.push((El::Date(date), dw));
+        let dot = 8.0 + t.width("·", &Style::ui(13.0, 450.0));
+        let dw = t.width(&date, &st) + dot;
+        v.push((El::Date(date, dot), dw));
         let hm = data::hm(cx.now);
         let tw = t.width(&hm, &st);
         v.push((El::Time(hm), tw));
@@ -1625,20 +1658,48 @@ impl Island {
         if self.caps {
             v.push((El::Caps, Canvas::icon_w(t, "capsLock", 14.0)));
         }
-        for (on, col) in [(self.cam_busy, GREEN), (self.mic_busy(), ORANGE_I), (self.sharing && self.rec.is_none(), PURPLE), (self.rec.is_some(), DANGER)] {
+        for (on, col) in [(self.cam_busy, GREEN), (self.mic_busy(), ORANGE_I), (self.sharing && self.rec.is_none(), PURPLE)] {
             if on {
                 v.push((El::Dot(col), 7.0));
             }
+        }
+        if let Some((at, _)) = &self.rec {
+            let s = fmt(at.elapsed().as_secs_f64());
+            let w = 13.0 + t.width(&s, &Style::ui(12.5, 650.0).tnum());
+            v.push((El::Rec(s), w));
         }
         if self.playing() {
             v.push((El::Eq, 18.0));
         }
         v
     }
-    // the content width with the date shown by `a` (0..1); 8 px between elements
-    fn els_w(els: &[(El, f32)], a: f32) -> f32 {
-        let w: f32 = els.iter().map(|(e, w)| if matches!(e, El::Date(_)) { (w + 8.0) * a } else { w + 8.0 }).sum();
+    // the content width with the date shown by `a` and the clock by `ta` (0..1); 8 px between elements
+    fn els_w(els: &[(El, f32)], a: f32, ta: f32) -> f32 {
+        let w: f32 = els
+            .iter()
+            .map(|(e, w)| match e {
+                El::Date(_, dot) => (w - dot * (1.0 - ta) + 8.0) * a,
+                El::Time(_) => (w + 8.0) * ta,
+                _ => w + 8.0,
+            })
+            .sum();
         (w - 8.0).max(0.0)
+    }
+    // the pill around it; with nothing to say it stays an empty capsule (hover still opens the glance)
+    fn idle_w(els: &[(El, f32)], a: f32, ta: f32) -> f32 {
+        (Self::els_w(els, a, ta) + 28.0).max(84.0)
+    }
+    // what the desktop under the pill shows by itself: its clock, its date. True when that changed
+    pub fn set_home(&mut self, clock: bool, date: bool) -> bool {
+        let new = (clock, clock && date);
+        std::mem::replace(&mut self.home, new) != new
+    }
+    // the next event of today, for the pill that has no clock to show
+    fn next_today(&self) -> Option<&Value> {
+        let now = data::now();
+        let day = |ts: i64| { let t = data::local(ts); (t.tm_year, t.tm_yday) };
+        let off = |x: &Value, k: &str| x[k].as_bool().unwrap_or(false);
+        self.calendar["items"].as_array()?.iter().filter(|x| !off(x, "allDay") && !off(x, "holiday")).filter(|x| x["start"].as_i64().is_some_and(|s| s > now && day(s) == day(now))).min_by_key(|x| x["start"].as_i64())
     }
     // the minutnik bubble: ring, remaining time
     fn bubble_w(&self, t: &mut Text) -> f32 {
@@ -1650,7 +1711,9 @@ impl Island {
     }
     // where the idle pill is headed: date folded or not, bubble out or in
     fn idle_targets(&mut self, mode: &str, t: &mut Text) {
-        self.date_a.set(if self.live_n() <= 1 { 1.0 } else { 0.0 }, 260.0, Ease::OutCubic);
+        let date = if self.home.1 && self.soon().is_none() { self.live_n() == 0 && self.next_today().is_some() } else { self.live_n() <= 1 };
+        self.date_a.set(if date { 1.0 } else { 0.0 }, 260.0, Ease::OutCubic);
+        self.time_a.set(if self.home.0 { 0.0 } else { 1.0 }, 260.0, Ease::OutCubic);
         let out = mode == "idle" && self.timer_on();
         if out {
             self.bub_w = self.bubble_w(t);
@@ -1666,6 +1729,9 @@ impl Island {
                 return when;
             }
             return format!("{} · {}", s["title"].as_str().unwrap_or(""), when);
+        }
+        if let Some(e) = self.next_today().filter(|_| self.home.1 && self.live_n() == 0) {
+            return format!("{} · {}", e["title"].as_str().unwrap_or(""), data::hm(e["start"].as_i64().unwrap_or(0)));
         }
         let tm = data::local(data::now());
         format!("{} {} {}", data::DAYS_SHORT[tm.tm_wday as usize], tm.tm_mday, data::MONTHS_GEN[tm.tm_mon as usize].chars().take(3).collect::<String>())
@@ -1829,8 +1895,8 @@ impl Island {
 
     fn v_idle(&mut self, c: &mut Canvas, cx: &mut Ctx, w: f32, h: f32, active: bool) {
         let els = self.idle_els(cx);
-        let a = self.date_a.value();
-        let mut x = (w - Self::els_w(&els, a)) / 2.0;
+        let (a, ta) = (self.date_a.value(), self.time_a.value());
+        let mut x = (w - Self::els_w(&els, a, ta)) / 2.0;
         let cy = h / 2.0;
         let st = Style::ui(13.0, 600.0);
         let soon = self.soon().is_some();
@@ -1843,19 +1909,27 @@ impl Island {
                         img::draw(c, &pm, x, cy - 9.0, 18.0, 18.0, 5.0, true, 1.0);
                     }
                 }
+                El::Until(left) => ring(c, x + 7.5, cy, left, accent()),
+                El::Rec(s) => {
+                    self.hit(x - 5.0, 0.0, ew + 10.0, h, Hit::RecStop);
+                    // under the pointer the dot is the stop square
+                    let r = if self.hov(&Hit::RecStop) { 1.5 } else { 4.0 };
+                    c.rrect(x, cy - 4.0, 8.0, 8.0, r, DANGER);
+                    c.text(cx.t, x + 13.0, cy, &s, &Style::ui(12.5, 650.0).tnum(), DANGER);
+                }
                 El::Cal => c.icon(cx.t, x + ew / 2.0, cy, "calEvent", 15.0, accent()),
-                El::Date(d) => {
+                El::Date(d, dot) => {
                     // folding: the text fades and the clock slides over it (clipped to the room left)
-                    let room = (ew + 8.0) * a;
+                    let room = (ew - dot * (1.0 - ta) + 8.0) * a;
                     let op = ((a - 0.3) / 0.7).clamp(0.0, 1.0);
                     let col = if soon { accent() } else { T1 };
                     if a >= 0.999 {
                         let dx = c.text(cx.t, x, cy, &d, &st, col) + 8.0;
-                        c.text(cx.t, x + dx, cy, "·", &Style::ui(13.0, 450.0), T3);
+                        c.text(cx.t, x + dx, cy, "·", &Style::ui(13.0, 450.0), T3.alpha(T3.3 * ta));
                     } else if op > 0.01 && room > 1.0 {
                         let mut l = Canvas::new((ew + 6.0).ceil() as u32, h.ceil().max(1.0) as u32);
                         let dx = l.text(cx.t, 2.0, cy, &d, &st, col) + 8.0;
-                        l.text(cx.t, 2.0 + dx, cy, "·", &Style::ui(13.0, 450.0), T3);
+                        l.text(cx.t, 2.0 + dx, cy, "·", &Style::ui(13.0, 450.0), T3.alpha(T3.3 * ta));
                         let tf = tiny_skia::Transform::from_translate(x.round() - 2.0, 0.0);
                         let shader = tiny_skia::Pattern::new(l.pm.as_ref(), tiny_skia::SpreadMode::Pad, tiny_skia::FilterQuality::Nearest, op, tf);
                         let paint = tiny_skia::Paint { shader, anti_alias: true, ..Default::default() };
@@ -1867,7 +1941,12 @@ impl Island {
                     continue;
                 }
                 El::Time(hm) => {
-                    c.text(cx.t, x, cy, &hm, &st, T1);
+                    let op = ((ta - 0.3) / 0.7).clamp(0.0, 1.0);
+                    if op > 0.01 {
+                        c.text(cx.t, x, cy, &hm, &st, T1.alpha(T1.3 * op));
+                    }
+                    x += (ew + 8.0) * ta;
+                    continue;
                 }
                 El::Chip => {
                     let iw = Canvas::icon_w(cx.t, "command", 11.0);
@@ -1948,7 +2027,12 @@ impl Island {
             c.text(cx.t, tx, ty + 7.0, &d, &Style::ui(11.0, 450.0), T3);
             ty += 14.0;
         }
-        if !d0.is_null() {
+        // rain about to start or end is worth more than the day's range
+        let rain = crate::wxcard::Wx::nowcast(&wx);
+        if !rain.is_empty() && !d0.is_null() {
+            let s = crate::bar::elide(cx.t, &rain, &Style::ui(11.0, 550.0), 150.0 - tx - 6.0);
+            c.text(cx.t, tx, ty + 7.0, &s, &Style::ui(11.0, 550.0), crate::desktop::C_BLUE);
+        } else if !d0.is_null() {
             let pop = d0["pop"].as_i64().unwrap_or(0);
             let s = format!("{}° / {}°{}", d0["max"], d0["min"], if pop >= 30 { format!(" · {pop}%") } else { String::new() });
             c.text(cx.t, tx, ty + 7.0, &s, &Style::ui(11.0, 450.0), T3);
@@ -1970,7 +2054,27 @@ impl Island {
             let left = self.timer_left();
             ring(c, gx + 7.5, y + 9.0, if self.timer_total > 0.0 { (left / self.timer_total) as f32 } else { 0.0 }, ORANGE_I);
             let l = if self.timer_label.is_empty() { "Minutnik".to_string() } else { self.timer_label.clone() };
-            c.text(cx.t, gx + 21.0, y + 9.0, &format!("{l} · {}", fmt(left.ceil())), &Style::ui(12.5, 600.0), ORANGE_I);
+            // a minute more / stop, at the row's end
+            let (sx, ax) = (gx + gw - 24.0, gx + gw - 24.0 - 4.0 - 44.0);
+            let ts = Style::ui(12.5, 600.0).tnum();
+            let time = format!(" · {}", fmt(left.ceil()));
+            let room = ax - 8.0 - gx - 21.0 - cx.t.width(&time, &ts);
+            let l = crate::bar::elide(cx.t, &l, &ts, room);
+            let lw = c.text(cx.t, gx + 21.0, y + 9.0, &l, &ts, ORANGE_I);
+            c.text(cx.t, gx + 21.0 + lw, y + 9.0, &time, &ts, ORANGE_I);
+            for (bx, bw, hit) in [(ax, 44.0, Hit::TimerAdd), (sx, 24.0, Hit::TimerStop)] {
+                let hov = self.hov(&hit);
+                c.rrect(bx, y - 1.0, bw, 20.0, 10.0, if hov { FILL2 } else { FILL });
+                let col = if hov { T1 } else { T2 };
+                if hit == Hit::TimerAdd {
+                    let s = Style::ui(11.0, 600.0);
+                    let tw = cx.t.width("+1 min", &s);
+                    c.text(cx.t, bx + (bw - tw) / 2.0, y + 9.0, "+1 min", &s, col);
+                } else {
+                    c.icon(cx.t, bx + bw / 2.0, y + 9.0, "x", 12.0, col);
+                }
+                self.hit(bx - 2.0, y - 4.0, bw + 4.0, 26.0, hit);
+            }
             y += 22.0;
         }
         for e in &evs {
@@ -2844,6 +2948,46 @@ mod special_tests {
         i.open_at = Some(Instant::now());
         i.tick(false, false);
         assert_eq!(i.mode(false, false), "glance");
+    }
+    // the recording's time is a button: resting on it opens no card over it, resting beside it does
+    #[test]
+    fn rec_stop_stays_under_the_pointer() {
+        let mut i = Island::new();
+        i.rec = Some((Instant::now(), "a.mp4".into()));
+        i.set_hover(true, "idle");
+        i.hover_hit = Some(Hit::RecStop);
+        i.open_at = Some(Instant::now());
+        i.tick(false, false);
+        assert_eq!(i.mode(false, false), "idle");
+        i.hover_hit = None;
+        i.open_at = Some(Instant::now());
+        i.tick(false, false);
+        assert_eq!(i.mode(false, false), "glance");
+    }
+    #[test]
+    fn a_minute_more() {
+        let mut i = Island::new();
+        i.timer_add();
+        assert!(!i.timer_on());
+        i.timer_start(30.0, "");
+        i.timer_add();
+        assert!(i.timer_left() > 85.0 && i.timer_total == 90.0);
+    }
+    // the desktop's own clock hides the pill's; today's next event takes the room
+    #[test]
+    fn pill_leaves_the_time_to_the_desktop() {
+        let mut i = Island::new();
+        assert!(i.set_home(true, true) && !i.set_home(true, true));
+        let mut t = Text::new();
+        i.idle_targets("idle", &mut t);
+        assert_eq!((i.date_a.target(), i.time_a.target()), (0.0, 0.0));
+        // the desktop shows no date: the pill keeps it
+        assert!(i.set_home(true, false));
+        i.idle_targets("idle", &mut t);
+        assert_eq!((i.date_a.target(), i.time_a.target()), (1.0, 0.0));
+        assert!(i.set_home(false, true));
+        i.idle_targets("idle", &mut t);
+        assert_eq!((i.date_a.target(), i.time_a.target()), (1.0, 1.0));
     }
     #[test]
     fn minimized_is_quiet() {

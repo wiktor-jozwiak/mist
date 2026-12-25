@@ -1127,7 +1127,8 @@ impl Files {
         if t.is_trash() {
             return;
         }
-        let n = fs::free_name(&t.names(), if dir { "Nowy folder" } else { "Nowy dokument tekstowy.txt" }, false, dir);
+        let name = if dir { crate::i18n::tr("Nowy folder").into_owned() } else { format!("{}.txt", crate::i18n::tr("Nowy dokument tekstowy")) };
+        let n = fs::free_name(&t.names(), &name, false, dir);
         let p = fs::join(&t.path, &n);
         let ok = if dir { std::fs::create_dir(&p).is_ok() } else { std::fs::OpenOptions::new().write(true).create_new(true).open(&p).is_ok() };
         if ok {

@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Markup
+Name[pl]=Edycja zrzutów
+Name[de]=Markierung
+Name[es]=Anotar
+Name[fr]=Annotation
+Comment=Draw on, blur and crop pictures
+Comment[pl]=Rysuj, rozmywaj i przycinaj obrazy
+Comment[de]=Bilder beschriften, verwischen und zuschneiden
+Comment[es]=Dibujar, difuminar y recortar imágenes
+Comment[fr]=Annoter, flouter et rogner des images
+Exec=mist-ui-bin view markup %F
+Icon=mist-markup
+Terminal=false
+Categories=Graphics;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;image/svg+xml;
+StartupWMClass=mist-markup

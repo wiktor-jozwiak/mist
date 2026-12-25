@@ -29,6 +29,8 @@ pub struct MistComp {
     pub loop_handle: smithay::reexports::calloop::LoopHandle<'static, crate::CalloopData>,
     /// X11 window manager once XWayland is ready
     pub xwm: Option<smithay::xwayland::X11Wm>,
+    /// keeps _NET_ACTIVE_WINDOW right (xactive.rs)
+    pub xactive: Option<crate::xactive::XActive>,
     pub xwayland_shell: smithay::wayland::xwayland_shell::XWaylandShellState,
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
@@ -272,6 +274,7 @@ impl MistComp {
             start_time,
             loop_handle: event_loop.handle(),
             xwm: None,
+            xactive: None,
             xwayland_shell: smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh),
             display_handle: dh,
 

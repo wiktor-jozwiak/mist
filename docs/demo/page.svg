@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="595" height="842" font-family="Inter, Noto Sans, sans-serif" fill="#20242c">
+<rect width="595" height="842" fill="#fff"/><rect x="60" y="70" width="60" height="6" fill="#3b82f6"/>
+<text x="60" y="120" font-size="30" font-weight="700">Autumn report</text>
+<text x="60" y="146" font-size="13" fill="#6b7280">Three months in one page</text>
+<g fill="#d5d9e0"><rect x="60" y="180" width="475" height="8"/><rect x="60" y="198" width="450" height="8"/><rect x="60" y="216" width="465" height="8"/><rect x="60" y="234" width="300" height="8"/><rect x="60" y="560" width="475" height="8"/><rect x="60" y="578" width="440" height="8"/><rect x="60" y="596" width="470" height="8"/><rect x="60" y="614" width="220" height="8"/></g>
+<g fill="#3b82f6"><rect x="80" y="430" width="50" height="80"/><rect x="160" y="390" width="50" height="120"/><rect x="240" y="410" width="50" height="100"/><rect x="320" y="340" width="50" height="170"/><rect x="400" y="310" width="50" height="200"/></g>
+<rect x="60" y="510" width="475" height="1.5"/>
+</svg>

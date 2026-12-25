@@ -223,6 +223,8 @@ pub struct Config {
     /// Shift / Ctrl / Alt tapped one at a time (accessibility)
     pub sticky_keys: bool,
     pub middle_click_paste: bool,
+    /// `titlebar on|off APP`: the Mist bar for this app id / X11 class (lowercased), whatever the app asks for
+    pub titlebars: Vec<(String, bool)>,
     /// hide the terminal a window was started from (Hyprland misc.enable_swallow)
     pub swallow: bool,
     /// adaptive sync while a fullscreen window is shown (Hyprland misc.vrr = 3)
@@ -245,6 +247,13 @@ pub struct Config {
     pub direct_scanout: Scanout,
     /// `mouse_mod super|alt|both`: Super + drag moves / resizes windows (default Super only)
     pub mouse_mod: MouseMod,
+}
+
+impl Config {
+    /// The user's `titlebar` line for an app (lowercased), the last one wins.
+    pub fn titlebar(&self, app: &str) -> Option<bool> {
+        self.titlebars.iter().rev().find(|(a, _)| a == app).map(|(_, on)| *on)
+    }
 }
 
 pub fn path() -> std::path::PathBuf {
@@ -384,6 +393,13 @@ pub fn parse(text: &str) -> Config {
                 c.swallow = rest == "on";
                 true
             }
+            "titlebar" => match rest.split_once(char::is_whitespace) {
+                Some((v @ ("on" | "off"), app)) if !app.trim().is_empty() => {
+                    c.titlebars.push((app.trim().to_lowercase(), v == "on"));
+                    true
+                }
+                _ => false,
+            },
             "middle_click_paste" => {
                 c.middle_click_paste = rest != "off";
                 true

@@ -4,6 +4,8 @@
 D=$(dirname "$0")
 # mist-ui binds (exec mist-ui-bin msg ...) go to a test socket, never the real shell
 export MIST_UI_SOCK=$XDG_RUNTIME_DIR/mist/ui-test.sock
+# a session that came back after a restart hands MIST_COMP_RESTORE=1 on: a nested compositor would start its apps again
+[ -n "$MIST_COMP_SESSION_FILE" ] || unset MIST_COMP_RESTORE
 MIST_COMP_OUTPUT=${OUT:-HDMI-A-1} MIST_COMP_SIZE=${SIZE:-1280x800} RUST_LOG=${RUST_LOG:-warn,mist_comp=info} \
   setsid ${MIST_COMP_BIN:-$(cd $D/../../target/release && pwd)/mist-comp} --headless -c true >$D/comp.log 2>&1 &
 echo $! > $D/comp.pid

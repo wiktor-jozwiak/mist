@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Recorder
+Name[pl]=Dyktafon
+Name[de]=Rekorder
+Name[es]=Grabadora
+Name[fr]=Dictaphone
+Comment=Record the microphone
+Comment[pl]=Nagrywaj mikrofon
+Comment[de]=Mikrofon aufnehmen
+Comment[es]=Grabar el micrófono
+Comment[fr]=Enregistrer le micro
+Exec=mist-ui-bin recorder
+Icon=mist-recorder
+Terminal=false
+Categories=AudioVideo;Audio;Recorder;
+StartupWMClass=mist-recorder

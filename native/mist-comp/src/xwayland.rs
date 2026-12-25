@@ -49,6 +49,7 @@ pub fn start(state: &mut MistComp, handle: &smithay::reexports::calloop::LoopHan
             match X11Wm::start_wm(h.clone(), x11_socket, client.clone()) {
                 Ok(wm) => {
                     data.xwm = Some(wm);
+                    crate::xactive::start(data, display_number);
                     tracing::info!("xwayland ready on :{display_number}");
                 }
                 Err(e) => tracing::warn!("xwm: {e}"),

@@ -1,10 +1,11 @@
 #!/bin/sh
-# Rebuilds the README's gallery (docs/img/panels/*.webp) and the theme sheet (docs/img/themes.webp). Every shot
+# Rebuilds the README's gallery (docs/img/panels/*.webp), the sheet of small apps (docs/img/apps.webp) and the
+# theme sheet (docs/img/themes.webp). Every shot
 # is rendered offscreen on a 1920 x 1080 monitor over the forest in the mist wallpaper and cut to the same 16:10 frame
 # (1280 x 800) around what it shows, so the README's grid lines up. Demo data, an English session and a demo
 # home (a made-up user, demo files): no notifications, clipboard, account or host names.
-# Needs mist-ui-bin / mist-wall-bin (or $MIST_UI / $MIST_WALL), ImageMagick.
-#   docs/img/panels.sh [outdir]          the gallery; the theme sheet goes to outdir/../themes.webp
+# Needs mist-ui-bin / mist-wall-bin (or $MIST_UI / $MIST_WALL), ImageMagick, rsvg-convert, poppler.
+#   docs/img/panels.sh [outdir]          the gallery; the sheets go to outdir/../{apps,themes}.webp
 set -eu
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$repo/docs/img/panels}
@@ -79,7 +80,7 @@ shot calendar
 shot emoji
 TH=50 shot start # over its own dimmed screen
 
-"$ui" settings --png "$w/settings.png" personalization 1100x690 >/dev/null 2>&1
+"$ui" settings --png "$w/settings.png" desktop 1100x690 >/dev/null 2>&1
 win settings "$w/settings.png"
 "$ui" files --png "$w/files.png" "$h/Documents" 1100x690 >/dev/null 2>&1
 win files "$w/files.png"
@@ -91,10 +92,37 @@ magick "$w/frame.ppm" "$w/player.png" -composite \
     -alpha off -compose CopyOpacity -composite "$w/player-f.png"
 win player "$w/player-f.png"
 
+# the small apps, three to a row, each scaled into the same box: demo pictures (live scenes), a demo page and note
+"$wall" --png "$w/koi.ppm" koi 1600 1000 >/dev/null 2>&1
+magick "$w/koi.ppm" -quality 92 "$h/Pictures/Koi pond.jpg"
+magick "$w/frame.ppm" "$h/Pictures/Lake.png"
+rsvg-convert -f pdf -o "$h/Documents/Autumn report.pdf" "$repo/docs/demo/page.svg"
+printf 'Trip to the mountains\n\n- tickets for the morning train\n- headlamp and a spare battery\n- maps saved offline\n\nThe hut serves dinner until seven.\nCall ahead if we are late.\n' >"$h/Documents/Trip.txt"
+"$ui" view --png "$w/a0.png" photos "$h/Pictures/Koi pond.jpg" >/dev/null 2>&1
+"$ui" view --png "$w/a1.png" markup marks=demo "$h/Pictures/Lake.png" >/dev/null 2>&1
+"$ui" view --png "$w/a2.png" docs "$h/Documents/Autumn report.pdf" >/dev/null 2>&1
+"$ui" notes --png "$w/a3.png" "$h/Documents/Trip.txt" >/dev/null 2>&1
+"$ui" clock --png "$w/a4.png" >/dev/null 2>&1
+"$ui" calculator --png "$w/a5.png" "128×42+7" sci >/dev/null 2>&1
+font=$(fc-match -f '%{file}' 'SF Pro Text:style=Medium')
+i=0
+set --
+for t in "Mist Photos" "Mist Markup" "Mist Documents" "Mist Notes" "Mist Clock" "Mist Calculator"; do
+    magick "$w/a$i.png" -resize 520x360 "$w/t.png"
+    tw=$(magick identify -format %w "$w/t.png"); th=$(magick identify -format %h "$w/t.png")
+    magick "$w/t.png" \( +clone -alpha extract -fill black -colorize 100 -fill white -draw "roundrectangle 0,0 $((tw - 1)),$((th - 1)) 12,12" \) \
+        -alpha off -compose CopyOpacity -composite -compose over -background none -gravity center -extent 520x360 \
+        -gravity north -extent 520x408 -font "$font" -pointsize 24 -fill '#8d93a5' -gravity south -annotate +0+8 "$t" "$w/ap-$i.png"
+    set -- "$@" "$w/ap-$i.png"
+    i=$((i + 1))
+done
+magick montage "$@" -background none -geometry +8+8 -tile 3x "$w/apps.png"
+magick "$w/apps.png" -resize 1600x -strip -quality 90 "$out/../apps.webp"
+echo "$out/../apps.webp"
+
 # the theme sheet: the Settings window (surfaces and accent of each theme), four to a row
 i=0
 set --
-font=$(fc-match -f '%{file}' 'SF Pro Text:style=Medium')
 for t in "mist:Mist" "catppuccin:Catppuccin" "nord:Nord" "gruvbox:Gruvbox" "tokyonight:Tokyo Night" "rosepine:Rosé Pine" "dracula:Dracula"; do
     MIST_THEME=${t%%:*} "$ui" settings --png "$w/t.png" personalization 1100x690 >/dev/null 2>&1
     magick "$w/t.png" -resize 620x389! \

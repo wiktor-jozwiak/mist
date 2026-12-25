@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Mirror
+Name[pl]=Lusterko
+Name[de]=Spiegel
+Name[es]=Espejo
+Name[fr]=Miroir
+Comment=Look at the camera and take a photo
+Comment[pl]=Podejrzyj kamerę i zrób zdjęcie
+Comment[de]=Kamera ansehen und Foto machen
+Comment[es]=Ver la cámara y hacer una foto
+Comment[fr]=Voir la caméra et prendre une photo
+Exec=mist-ui-bin mirror
+Icon=mist-mirror
+Terminal=false
+Categories=AudioVideo;Video;
+StartupWMClass=mist-mirror

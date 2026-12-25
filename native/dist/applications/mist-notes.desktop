@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+Name[pl]=Notatnik
+Name[de]=Notizen
+Name[es]=Notas
+Name[fr]=Notes
+Comment=Write text notes
+Comment[pl]=Pisz notatki
+Comment[de]=Notizen schreiben
+Comment[es]=Escribir notas
+Comment[fr]=Écrire des notes
+Exec=mist-ui-bin notes %F
+Icon=mist-notes
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;
+StartupWMClass=mist-notes
