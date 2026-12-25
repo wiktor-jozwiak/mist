@@ -72,7 +72,7 @@ przepisany powierzchnia po powierzchni według trzech zasad:
 Pamięć w bezczynności (PSS), każda powłoka osobno, od swaybar ({lo} MB) do Noctalii ({hi} MB): Mist z tapetą ze zdjęcia {p_pss} MB, Mist z żywą tapetą {l_pss} MB
 @@shells_p
 **Powłoki.** Każda osobno w świeżym sway bez monitora, na GPU (RTX 4060, dwa wyjścia 1080p), z konfiguracją
-ze swojego pakietu; 3 przebiegi, mediana, listopad 2026 ([bench/shells.sh](../../bench/shells.sh)). *Bezczynność*: przez
+ze swojego pakietu; 3 przebiegi, mediana, listopad 2026, Mist 0.3 ([bench/shells.sh](../../bench/shells.sh)). *Bezczynność*: przez
 minutę nic się nie dzieje. *Aktywność*: zmiana obszaru roboczego co 2 s, nowe okno co 6 s, powiadomienie co
 10 s. CPU to % jednego rdzenia.
 @@t_sh

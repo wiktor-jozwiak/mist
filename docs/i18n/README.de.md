@@ -195,7 +195,7 @@ Fläche nach drei Regeln neu geschrieben:
 <br>
 
 **Shells.** Jede allein in einem frischen headless sway auf der GPU (RTX 4060, zwei 1080p-Ausgänge), mit der
-Konfiguration aus ihrem Paket; 3 Läufe, Median, November 2026 ([bench/shells.sh](../../bench/shells.sh)). *Leerlauf*: eine
+Konfiguration aus ihrem Paket; 3 Läufe, Median, November 2026, Mist 0.3 ([bench/shells.sh](../../bench/shells.sh)). *Leerlauf*: eine
 Minute passiert nichts. *Aktiv*: alle 2 s ein Arbeitsflächenwechsel, alle 6 s ein neues Fenster, alle 10 s
 eine Benachrichtigung. CPU in % eines Kerns.
 

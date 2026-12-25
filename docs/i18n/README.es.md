@@ -196,7 +196,7 @@ superficie a superficie siguiendo tres reglas:
 <br>
 
 **Shells.** Cada una sola en un sway sin pantalla recién iniciado sobre la GPU (RTX 4060, dos salidas 1080p),
-con la configuración de su paquete; 3 ejecuciones, mediana, noviembre de 2026 ([bench/shells.sh](../../bench/shells.sh)).
+con la configuración de su paquete; 3 ejecuciones, mediana, noviembre de 2026, Mist 0.3 ([bench/shells.sh](../../bench/shells.sh)).
 *En reposo*: no pasa nada durante un minuto. *Activa*: un cambio de escritorio cada 2 s, una ventana nueva
 cada 6 s, una notificación cada 10 s. CPU en % de un núcleo.
 

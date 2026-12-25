@@ -188,7 +188,7 @@ Mist 最初是一个 Quickshell 配置，空闲时占用 428 MB 内存和 9.5 % 
 <br>
 
 **Shell。** 每个 shell 单独运行在全新的无头 sway 中，由 GPU 渲染（RTX 4060，两个 1080p 输出），使用其软件包
-自带的配置；运行 3 次取中位数，2026 年 11 月（[bench/shells.sh](../../bench/shells.sh)）。*空闲*：一分钟内什么都不发生。
+自带的配置；运行 3 次取中位数，2026 年 11 月，Mist 0.3（[bench/shells.sh](../../bench/shells.sh)）。*空闲*：一分钟内什么都不发生。
 *活动*：每 2 秒切换工作区，每 6 秒打开一个窗口，每 10 秒一条通知。CPU 为单核百分比。
 
 | Shell | 绘制内容 | 内存 (PSS) | GPU 内存 | CPU 空闲 | CPU 活动 |

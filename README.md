@@ -194,7 +194,7 @@ time around three rules:
 <br>
 
 **Shells.** Each one alone in a fresh headless sway on the GPU (RTX 4060, two 1080p outputs), with the
-configuration its package ships; 3 runs, median, November 2026 ([bench/shells.sh](bench/shells.sh)). *Idle*: nothing happens
+configuration its package ships; 3 runs, median, November 2026, Mist 0.3 ([bench/shells.sh](bench/shells.sh)). *Idle*: nothing happens
 for a minute. *Active*: a workspace switch every 2 s, a window opened every 6 s, a notification every 10 s.
 CPU is % of one core.
 

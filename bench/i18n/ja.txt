@@ -72,7 +72,7 @@ Mist ははじめ、アイドル時に 428 MB と CPU 9.5 % を使う Quickshell
 各シェル単独でのアイドル時メモリ (PSS)。swaybar の {lo} MB から Noctalia の {hi} MB まで：写真の壁紙の Mist は {p_pss} MB、動く壁紙の Mist は {l_pss} MB
 @@shells_p
 **シェル。** それぞれを単独で、GPU 上の新しいヘッドレス sway（RTX 4060、1080p 出力 2 つ）で、パッケージ付属の
-設定のまま実行。3 回の中央値、2026 年 11 月（[bench/shells.sh](../../bench/shells.sh)）。*アイドル*：1 分間何も起きない。
+設定のまま実行。3 回の中央値、2026 年 11 月、Mist 0.3（[bench/shells.sh](../../bench/shells.sh)）。*アイドル*：1 分間何も起きない。
 *アクティブ*：2 秒ごとにワークスペース切り替え、6 秒ごとに新しいウィンドウ、10 秒ごとに通知。CPU は 1 コアに
 対する % です。
 @@t_sh
