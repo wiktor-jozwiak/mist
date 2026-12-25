@@ -131,6 +131,23 @@ pub fn short_title<'a>(title: &'a str, app: &str) -> &'a str {
     t
 }
 
+/// The system figures the main bar shows now (icon, text, colour): the busy ones, or all three under the pointer.
+/// Also what decides whether new readings repaint the bar.
+pub fn figures(s: &BarState, open: bool) -> Vec<(&'static str, String, Rgba)> {
+    let mem = if s.mem_total > 0.0 { s.mem / s.mem_total } else { 0.0 };
+    let mut g = Vec::new();
+    if open || s.cpu > 40 {
+        g.push(("cpu", format!("{}%", s.cpu), if s.cpu > 85 { DANGER } else if s.cpu > 55 { YELLOW } else { T2 }));
+    }
+    if open || mem > 0.75 {
+        g.push(("ram", format!("{:.1} GB", s.mem).replace('.', crate::i18n::dec_sep()), if mem > 0.85 { DANGER } else { T2 }));
+    }
+    if open || s.rx > 1048576.0 {
+        g.push(("down", bytes(s.rx) + "/s", T2));
+    }
+    g
+}
+
 // fades: opacity of items in the middle of a hover / press transition
 pub fn draw_with(c: &mut Canvas, t: &mut Text, s: &BarState, hover: Option<&Hit>, pressed: Option<&Hit>, stats_open: bool, tray_px: &mut dyn FnMut(&mut Canvas, &TrayItem, f32, f32, f32), fades: &[(Hit, f32)]) -> Vec<Item> {
     c.clear();
@@ -161,21 +178,7 @@ pub fn draw_with(c: &mut Canvas, t: &mut Text, s: &BarState, hover: Option<&Hit>
     // ---------------- right (anchored 8 px from the edge), groups with 2 px between items
     let mut groups: Vec<Vec<Btn>> = Vec::new();
     if s.primary {
-        let cpu_hot = s.cpu > 40;
-        let mem_hot = s.mem_total > 0.0 && s.mem / s.mem_total > 0.75;
-        let net_hot = s.rx > 1048576.0;
-        let mut g = Vec::new();
-        if stats_open || cpu_hot {
-            let tint = if s.cpu > 85 { DANGER } else if s.cpu > 55 { YELLOW } else { T2 };
-            g.push(Btn { hit: Hit::Stats, icon: "cpu", text: format!("{}%", s.cpu), tint, icon_size: 15.0, fixed_w: None });
-        }
-        if stats_open || mem_hot {
-            let tint = if s.mem_total > 0.0 && s.mem / s.mem_total > 0.85 { DANGER } else { T2 };
-            g.push(Btn { hit: Hit::Stats, icon: "ram", text: format!("{:.1} GB", s.mem).replace('.', crate::i18n::dec_sep()), tint, icon_size: 15.0, fixed_w: None });
-        }
-        if stats_open || net_hot {
-            g.push(Btn { hit: Hit::Stats, icon: "down", text: bytes(s.rx) + "/s", tint: T2, icon_size: 15.0, fixed_w: None });
-        }
+        let g: Vec<Btn> = figures(s, stats_open).into_iter().map(|(icon, text, tint)| Btn { hit: Hit::Stats, icon, text, tint, icon_size: 15.0, fixed_w: None }).collect();
         if !g.is_empty() {
             groups.push(g);
         }
@@ -326,5 +329,23 @@ mod title_tests {
         assert_eq!(short_title("Zen Browser", "Zen Browser"), "");
         assert_eq!(short_title("Zen Browser — notes", "Zen Browser"), "Zen Browser — notes");
         assert_eq!(short_title("kitty", ""), "kitty");
+    }
+}
+
+#[cfg(test)]
+mod figure_tests {
+    use super::*;
+    #[test]
+    fn only_shown_figures_repaint() {
+        let s = |cpu, mem, rx| BarState { cpu, mem, mem_total: 32.0, rx, ..Default::default() };
+        // quiet readings: nothing on the bar, whatever they are
+        assert_eq!(figures(&s(3, 8.0, 0.0), false), figures(&s(38, 20.0, 9e5), false));
+        // crossing a limit, both ways, and a change of a shown figure
+        assert_ne!(figures(&s(3, 8.0, 0.0), false), figures(&s(41, 8.0, 0.0), false));
+        assert_ne!(figures(&s(50, 8.0, 0.0), false), figures(&s(51, 8.0, 0.0), false));
+        assert_ne!(figures(&s(3, 25.0, 0.0), false), figures(&s(3, 8.0, 0.0), false));
+        // under the pointer all three are shown
+        assert_eq!(figures(&s(3, 8.0, 0.0), true).len(), 3);
+        assert_ne!(figures(&s(3, 8.0, 0.0), true), figures(&s(4, 8.0, 0.0), true));
     }
 }

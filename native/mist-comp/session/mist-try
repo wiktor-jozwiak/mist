@@ -23,7 +23,7 @@ command -v dbus-run-session >/dev/null || die "needs dbus-run-session (package d
 # the user's build (native/install.sh) first, else the packaged one / the release tarball next to this script
 here=$(dirname "$(readlink -f "$0")")
 pick() {
-    for c in "${MIST_TRY_BIN:-/nonexistent}/$1" "$HOME/.local/bin/$1""$here/$1" "$here/../bin/$1" "$here/../../../bin/$1"; do
+    for c in "${MIST_TRY_BIN:-/nonexistent}/$1" "$HOME/.local/bin/$1" "$here/$1" "$here/../bin/$1" "$here/../../../bin/$1"; do
         [ -x "$c" ] && { echo "$c"; return; }
     done
     command -v "$1" || die "no $1 (install Mist or run from the release tarball)"
@@ -34,6 +34,8 @@ WALL_DIR=$(dirname "$(pick mist-wall-bin)" 2>/dev/null || true)
 
 # the host's keyboard layout (localectl, else us): the nested compositor does its own xkb
 kb=${MIST_TRY_KEYBOARD:-$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p' | head -1)}
+# with no X11 layout set localectl prints "(unset)" (older: "n/a"), which is not a layout
+case $kb in *[!A-Za-z0-9_,-]*) kb= ;; esac
 kb=${kb:-${XKB_DEFAULT_LAYOUT:-us}}
 
 rt=$(mktemp -d "$host_rt/mist-try.XXXXXX")

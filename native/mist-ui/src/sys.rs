@@ -80,6 +80,8 @@ pub enum Msg {
     ShotFrozen(String, String, bool),
     // a window thumbnail for the dock's window picker (wincap.rs): address, image
     WinThumb(String, tiny_skia::Pixmap),
+    // mistd has drawn an icon tile the dock asked for
+    Tile,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -338,8 +340,8 @@ pub fn bluetooth(tx: Sender<Msg>) {
             });
             (on, dev)
         };
-        let (on, dev) = get();
-        let _ = tx.send(Msg::Bt(on, dev));
+        let mut last = get();
+        let _ = tx.send(Msg::Bt(last.0, last.1));
         let _ = tx.send(Msg::BtDevs(devs()));
         let rule = "type='signal',sender='org.bluez'";
         let _ = c.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "AddMatch", &(rule,));
@@ -347,8 +349,12 @@ pub fn bluetooth(tx: Sender<Msg>) {
             if m.is_err() {
                 continue;
             }
-            let (on, dev) = get();
-            let _ = tx.send(Msg::Bt(on, dev));
+            // most signals (signal strength, a scan) change neither
+            let now = get();
+            if now != last {
+                last = now;
+                let _ = tx.send(Msg::Bt(now.0, now.1));
+            }
             let _ = tx.send(Msg::BtDevs(devs()));
         }
     });
@@ -423,7 +429,10 @@ fn volume() -> (f32, bool) {
     (v, out.contains("MUTED"))
 }
 pub fn audio(tx: Sender<Msg>) {
+    // no sound server: `pactl subscribe` ends at once; asked again after 2 s, then ever more rarely (30 s at most)
+    let mut wait = 1;
     spawn("audio", move || loop {
+        let began = std::time::Instant::now();
         let (v, m) = volume();
         let _ = tx.send(Msg::Volume(v, m));
         let mut a = audio_state();
@@ -490,7 +499,8 @@ pub fn audio(tx: Sender<Msg>) {
             }
         }
         let _ = ch.wait();
-        std::thread::sleep(Duration::from_secs(2));
+        wait = if began.elapsed().as_secs() >= 5 { 2 } else { (wait * 2).min(30) };
+        std::thread::sleep(Duration::from_secs(wait));
     });
 }
 

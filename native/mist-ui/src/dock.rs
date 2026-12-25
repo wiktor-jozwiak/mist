@@ -69,6 +69,8 @@ pub struct Dock {
     pub drag: Option<Drag>,
     shift: HashMap<String, Anim>,            // x offset of a tile from its slot (a drag makes room, a drop settles)
     tiles: HashMap<String, Option<Rc<Tile>>>,
+    /// tells the shell that mistd has drawn a tile
+    pub tx: Option<calloop::channel::Sender<crate::sys::Msg>>,
     pub asked: std::collections::HashSet<String>,
     glass_cache: Option<(u32, Canvas)>,
     label_cache: HashMap<String, Canvas>, // label pills (glass + text), by text: drawn every hover frame
@@ -95,7 +97,7 @@ pub fn slot_key(s: &Slot) -> String {
 
 impl Dock {
     pub fn new() -> Dock {
-        let mut d = Dock { pins: Vec::new(), apps: Vec::new(), slots: Vec::new(), hovered: false, menu_open: false, start_open: false, bare: true, y: Anim::new(68.0), hover_slot: None, pressed_slot: None, lift: HashMap::new(), label: HashMap::new(), drag: None, shift: HashMap::new(), tiles: HashMap::new(), asked: Default::default(), glass_cache: None, label_cache: HashMap::new() };
+        let mut d = Dock { pins: Vec::new(), apps: Vec::new(), slots: Vec::new(), hovered: false, menu_open: false, start_open: false, bare: true, y: Anim::new(68.0), hover_slot: None, pressed_slot: None, lift: HashMap::new(), label: HashMap::new(), drag: None, shift: HashMap::new(), tiles: HashMap::new(), asked: Default::default(), tx: None, glass_cache: None, label_cache: HashMap::new() };
         d.load_pins();
         d
     }
@@ -353,7 +355,16 @@ impl Dock {
             // no tile yet: ask mistd once, show the theme icon meanwhile (IconImage, margins 2)
             if !name.starts_with('@') && self.asked.insert(name.to_string()) {
                 let bin = crate::paths::mistd();
-                let _ = std::process::Command::new(bin).args(["tiles", name]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+                if let Ok(mut ch) = std::process::Command::new(bin).args(["tiles", name]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() {
+                    // done: the dock is drawn again with it (and the process does not stay as a zombie)
+                    let tx = self.tx.clone();
+                    let _ = std::thread::Builder::new().name("tile".into()).stack_size(64 * 1024).spawn(move || {
+                        let _ = ch.wait();
+                        if let Some(tx) = tx {
+                            let _ = tx.send(crate::sys::Msg::Tile);
+                        }
+                    });
+                }
             }
             let im = icons.image(if name.starts_with('@') { "application-x-executable" } else { name }, 84).or_else(|| icons.image("application-x-executable", 84))?;
             let mut pm = tiny_skia::Pixmap::new(92, 92)?;
