@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follo
 
 ## [Unreleased]
 
+### Fixed
+
+- A release unpacked into `~/.local/bin` did not find `mistd` where the session's `PATH` lacks that folder: no dock
+  icon tiles, system readings, phone or clipboard history. It is now looked for next to `mist-ui-bin` too.
+
 ## [0.6.1] - 2026-12-25
 
 Less work at rest, and the apps' launchers with a release install.

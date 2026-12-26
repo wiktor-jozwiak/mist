@@ -23,11 +23,28 @@ pub fn mist_path(rel: &str) -> String {
     format!("{}/{rel}", mist_dir())
 }
 
-// the mistd backend: the checkout's build, else the one on $PATH (a package installs /usr/bin/mistd)
+// the mistd backend: the checkout's build, else the one next to this binary (a release unpacked into
+// ~/.local/bin, which the session's $PATH often lacks; a package's /usr/bin), else on $PATH
 #[allow(dead_code)]
 pub fn mistd() -> String {
     let p = mist_path("scripts/bin/mistd");
-    if std::path::Path::new(&p).exists() { p } else { "mistd".into() }
+    if std::path::Path::new(&p).exists() {
+        return p;
+    }
+    let near = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("mistd")));
+    near.and_then(runnable).unwrap_or_else(|| "mistd".into())
+}
+
+// the path as text, when it is a file that can be run and its name survives being a String (else $PATH is left
+// to find one)
+#[allow(dead_code)]
+fn runnable(p: std::path::PathBuf) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let m = std::fs::metadata(&p).ok()?;
+    if !m.is_file() || m.permissions().mode() & 0o111 == 0 {
+        return None;
+    }
+    p.into_os_string().into_string().ok()
 }
 
 // mist-ui-bin itself, for the commands it runs on its own (lock, msg): wherever it was installed
@@ -155,4 +172,27 @@ pub fn screen_asleep() -> bool {
         return false;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_a_runnable_neighbour_is_taken() {
+        use std::os::unix::ffi::OsStringExt;
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("mist-runnable-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("dir")).unwrap();
+        let put = |name: std::ffi::OsString, mode: u32| {
+            let p = d.join(name);
+            std::fs::write(&p, "").unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).unwrap();
+            p
+        };
+        assert!(super::runnable(put("yes".into(), 0o755)).is_some());
+        assert!(super::runnable(put("no".into(), 0o644)).is_none());
+        assert!(super::runnable(d.join("dir")).is_none());
+        assert!(super::runnable(d.join("gone")).is_none());
+        assert!(super::runnable(put(std::ffi::OsString::from_vec(vec![b'x', 0xff]), 0o755)).is_none());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
