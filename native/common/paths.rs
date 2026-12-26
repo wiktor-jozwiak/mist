@@ -23,11 +23,16 @@ pub fn mist_path(rel: &str) -> String {
     format!("{}/{rel}", mist_dir())
 }
 
-// the mistd backend: the checkout's build, else the one on $PATH (a package installs /usr/bin/mistd)
+// the mistd backend: the checkout's build, else the one next to this binary (a release unpacked into
+// ~/.local/bin, which the session's $PATH often lacks; a package's /usr/bin), else on $PATH
 #[allow(dead_code)]
 pub fn mistd() -> String {
     let p = mist_path("scripts/bin/mistd");
-    if std::path::Path::new(&p).exists() { p } else { "mistd".into() }
+    if std::path::Path::new(&p).exists() {
+        return p;
+    }
+    let near = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("mistd"))).filter(|p| p.exists());
+    near.map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "mistd".into())
 }
 
 // mist-ui-bin itself, for the commands it runs on its own (lock, msg): wherever it was installed
